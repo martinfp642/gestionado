@@ -4,8 +4,36 @@
   'use strict';
   const G = window.G, e = G.esc, $ = G.$, $$ = G.$$, root = $('#public');
   const q = new URLSearchParams(location.search), dep = G.parseDep(q.get('d') || ''), mid = q.get('m') || '';
-  const call = (a, extra) => G.script(dep, { a, m: mid, ...extra });
-  const show = (html, wide) => { root.className = `container ${wide ? 'container-narrow' : 'container-tight'} py-4`; root.innerHTML = html + '<div class="text-center text-secondary small mt-3">Hecho con <a href="../" class="text-reset fw-medium">gestionado</a></div>'; window.scrollTo(0, 0); };
+  // Vista previa: el panel la abre en un marco y le pasa el borrador. Nada sale de este navegador.
+  const preview = q.get('preview') === '1', sim = { meta: null, taken: {} };
+  const simFail = (msg, fields) => Object.assign(new Error(msg), { fields: fields || null });
+  function simValidate(fields, body = {}) {
+    const errors = {};
+    (fields || []).forEach((f) => {
+      const v = f.type === 'checkbox' ? (body[f.id] ? 'Sí' : '') : String(body[f.id] == null ? '' : body[f.id]).trim();
+      if (!v) { if (f.required) errors[f.id] = 'Este dato es obligatorio.'; return; }
+      if (f.type === 'email' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)) errors[f.id] = 'El correo no parece válido.';
+      if (f.type === 'number' && !/^-?\d+([.,]\d+)?$/.test(v)) errors[f.id] = 'Ingresá un número.';
+    });
+    if (Object.keys(errors).length) throw simFail('Revisá los datos marcados.', errors);
+  }
+  // Imita al conector, con las mismas reglas, sin guardar nada.
+  async function simCall(a, x = {}) {
+    await new Promise((r) => setTimeout(r, 200));
+    const c = sim.meta.config;
+    if (a === 'info') return { ...sim.meta, status: 'open', taken: sim.taken, vote: { total: 0, voted: 0 } };
+    if (a === 'submit') { simValidate(c.fields, x.values); return {}; }
+    if (a === 'book') {
+      simValidate(c.fields, x.values);
+      if ((sim.taken[x.slot] || 0) >= Math.max(1, Number(c.capacity) || 1)) throw simFail('Ese horario se acaba de completar. Elegí otro, por favor.');
+      sim.taken[x.slot] = (sim.taken[x.slot] || 0) + 1; const [date, time] = x.slot.split(' '); return { code: 'PRUEBA', date, time };
+    }
+    if (a === 'voteVerify') { if (x.code !== '123456') throw simFail('El código no es correcto. En la simulación es 123456.'); return { token: 'simulado' }; }
+    return {};
+  }
+  const call = preview ? simCall : (a, extra) => G.script(dep, { a, m: mid, ...extra });
+  const simBanner = () => (preview && sim.meta ? `<div class="alert alert-warning d-print-none py-2 small" role="note"><i class="ti ti-flask me-1"></i><strong>Simulación.</strong> Probala como la va a ver la gente: nada de lo que completes se guarda${sim.meta.type === 'votacion' ? ', no se envían correos y el código de verificación es <strong>123456</strong>' : ''}.</div>` : '');
+  const show = (html, wide) => { root.className = `container ${wide ? 'container-narrow' : 'container-tight'} py-4`; root.innerHTML = simBanner() + html + '<div class="text-center text-secondary small mt-3">Hecho con <a href="../" class="text-reset fw-medium">gestionado</a></div>'; window.scrollTo(0, 0); };
   const busy = (btn, on) => { if (btn) { btn.disabled = on; btn.classList.toggle('btn-loading', on); } };
   const errBox = (msg) => (msg ? `<div class="alert alert-danger" role="alert">${e(msg)}</div>` : '');
   const intro = (m) => `<h1 class="h2 mb-1">${e(m.title)}</h1>${m.description ? `<p class="text-secondary pre-line">${e(m.description)}</p>` : ''}`;
@@ -39,18 +67,22 @@
   function viewTurnos(m, values = {}, chosen = '', error = null) {
     const c = m.config, s = G.turnosState(c, m.taken || {});
     const active = (s.days.find((d) => chosen.startsWith(d.date)) || s.days.find((d) => d.used < d.total) || s.days[0] || {}).date;
-    show(`<form class="card card-md" novalidate><div class="card-status-top bg-primary"></div><div class="card-body">${intro(m)}
-      ${c.info ? `<div class="alert alert-info"><div class="d-flex"><i class="ti ti-info-circle fs-2 me-2"></i><div class="pre-line">${e(c.info)}</div></div></div>` : ''}
-      ${downloads(c, 'Fichas para descargar (opcional)')}
-      <h3 class="mt-4"><span class="badge bg-primary text-primary-fg me-2">1</span>Elegí día y horario</h3>${errBox(error && error.message)}
+    const order = G.layout(c), step = (k) => (order.indexOf(k) < order.indexOf(k === 'slots' ? 'fields' : 'slots') ? 1 : 2);
+    const blocks = {
+      info: () => (c.info ? `<div class="alert alert-info mt-3"><div class="d-flex"><i class="ti ti-info-circle fs-2 me-2"></i><div class="pre-line">${e(c.info)}</div></div></div>` : ''),
+      files: () => downloads(c, 'Fichas para descargar (opcional)'),
+      slots: () => `<h3 class="mt-4"><span class="badge bg-primary text-primary-fg me-2">${step('slots')}</span>Elegí día y horario</h3>
       ${s.used >= s.total ? '<div class="alert alert-warning">No quedan turnos disponibles.</div>' : ''}
       <ul class="nav nav-pills day-pills mb-3" role="tablist">${s.days.map((d) => { const left = d.total - d.used; return `<li class="nav-item" role="presentation"><button type="button" class="nav-link ${d.date === active ? 'active' : ''}" data-day="${d.date}" role="tab" aria-selected="${d.date === active}">
         <span class="fw-medium">${e(d.label)}</span><span class="small d-block opacity-75">${left ? `${left} ${left === 1 ? 'lugar' : 'lugares'}` : 'Completo'}</span></button></li>`; }).join('')}</ul>
       ${s.days.map((d) => `<div class="slot-grid" data-pane="${d.date}" ${d.date === active ? '' : 'hidden'}>${d.slots.map((x) => { const val = `${d.date} ${x.time}`; return `<label class="slot ${x.free ? '' : 'slot-full'}">
         <input type="radio" name="slot" value="${val}" ${x.free ? '' : 'disabled'} ${chosen === val ? 'checked' : ''}><span class="slot-box"><span class="slot-time">${x.time}</span>
-        <span class="slot-left">${x.free ? (s.cap > 1 ? `${x.free} de ${s.cap}` : 'Libre') : 'Completo'}</span></span></label>`; }).join('')}</div>`).join('')}
-      <h3 class="mt-4"><span class="badge bg-primary text-primary-fg me-2">2</span>Tus datos</h3>${fieldsHtml(c.fields, values, error && error.fields)}
-      ${(c.docs || []).length ? `<h3 class="mt-4"><i class="ti ti-clipboard-list me-1"></i>Qué tenés que llevar</h3><ul class="mb-0">${c.docs.map((d) => `<li>${e(d)}</li>`).join('')}</ul>` : ''}
+        <span class="slot-left">${x.free ? (s.cap > 1 ? `${x.free} de ${s.cap}` : 'Libre') : 'Completo'}</span></span></label>`; }).join('')}</div>`).join('')}`,
+      fields: () => `<h3 class="mt-4"><span class="badge bg-primary text-primary-fg me-2">${step('fields')}</span>Tus datos</h3>${fieldsHtml(c.fields, values, error && error.fields)}`,
+      docs: () => ((c.docs || []).length ? `<h3 class="mt-4"><i class="ti ti-clipboard-list me-1"></i>Qué tenés que llevar</h3><ul class="mb-3">${c.docs.map((d) => `<li>${e(d)}</li>`).join('')}</ul>` : ''),
+    };
+    show(`<form class="card card-md" novalidate><div class="card-status-top bg-primary"></div><div class="card-body">${intro(m)}${errBox(error && error.message)}
+      ${order.map((k) => blocks[k]()).join('')}
       </div><div class="card-footer text-end"><button class="btn btn-primary"><i class="ti ti-calendar-check me-1"></i>Reservar turno</button></div></form>`, true);
     $$('[data-day]', root).forEach((b) => { b.onclick = () => {
       $$('[data-day]', root).forEach((x) => { x.classList.toggle('active', x === b); x.setAttribute('aria-selected', x === b); });
@@ -144,14 +176,28 @@
   }
 
   // ---------- Inicio ----------
-  (async () => {
-    if (!dep || !mid) return show(G.message('map-search', 'secondary', 'No encontramos esa página', 'Revisá que el enlace esté completo.'));
-    let m;
-    try { m = await call('info'); } catch (err) { return show(G.message('alert-triangle', 'danger', 'No pudimos abrir esta página', err.message)); }
+  function start(m) {
     document.title = `${m.title} · Gestionado`;
     if (m.type === 'votacion') return m.status === 'closed' ? voteResults(m) : m.status === 'open' ? voteEmail(m) : closed(m);
     if (m.status !== 'open') return closed(m);
     if (m.type === 'turnos') return viewTurnos(m);
     viewForm(m);
+  }
+  if (preview) {
+    if (window.parent === window) return show(G.message('eye', 'secondary', 'Vista previa', 'La vista previa se abre desde «Configurar», en el panel.'));
+    window.addEventListener('message', (ev) => {
+      if (ev.origin !== location.origin || ev.source !== window.parent || !ev.data || ev.data.gst !== 'preview') return;
+      const y = ev.data.reset ? 0 : window.scrollY; sim.meta = ev.data.meta; if (ev.data.reset) sim.taken = {};
+      vote.email = ''; vote.token = ''; vote.choice = '';
+      start({ ...sim.meta, status: 'open', taken: sim.taken, vote: { total: 0, voted: 0 } }); window.scrollTo(0, y);
+    });
+    window.parent.postMessage({ gst: 'preview-ready' }, location.origin);
+    return;
+  }
+  (async () => {
+    if (!dep || !mid) return show(G.message('map-search', 'secondary', 'No encontramos esa página', 'Revisá que el enlace esté completo.'));
+    let m;
+    try { m = await call('info'); } catch (err) { return show(G.message('alert-triangle', 'danger', 'No pudimos abrir esta página', err.message)); }
+    start(m);
   })();
 })();

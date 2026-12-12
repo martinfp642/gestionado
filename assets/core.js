@@ -14,6 +14,9 @@
     turnos: { label: 'Agenda de turnos', icon: 'calendar-time', sheet: 'Respuestas' },
     votacion: { label: 'Votación', icon: 'checkbox', sheet: 'Padrón' },
   };
+  // Bloques de la página pública de una agenda, en su orden por defecto.
+  G.TURNOS_BLOCKS = { info: 'Aviso importante', files: 'Archivos para descargar', slots: 'Elegir día y horario', fields: 'Datos de quien reserva', docs: 'Qué hay que llevar' };
+  G.layout = (c) => { const all = Object.keys(G.TURNOS_BLOCKS), own = [...new Set((c && c.layout) || [])].filter((k) => G.TURNOS_BLOCKS[k]); return own.concat(all.filter((k) => !own.includes(k))); };
   G.STATUS = { draft: { label: 'Borrador', color: 'secondary' }, open: { label: 'Abierto', color: 'green' }, closed: { label: 'Cerrado', color: 'red' } };
 
   G.dayLabel = (iso, long = true) => {

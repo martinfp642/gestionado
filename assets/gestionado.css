@@ -79,6 +79,22 @@ a { text-underline-offset:3px; }
 .heat-legend { display:flex; align-items:center; gap:.3rem; }
 .heat-legend .heat { width:.9rem; height:.9rem; }
 .receipts { display:grid; grid-template-columns:repeat(auto-fill, minmax(9.5rem, 1fr)); gap:.25rem .75rem; }
+.block { display:flex; align-items:center; gap:.6rem; border:1px solid var(--tblr-border-color); border-radius:var(--tblr-border-radius); padding:.45rem .6rem .45rem .25rem; margin-bottom:.5rem; background:var(--tblr-bg-surface); cursor:grab; user-select:none; -webkit-user-select:none; }
+.block.dragging { cursor:grabbing; border-color:#293d32; background:#e9eadb; box-shadow:0 6px 16px rgba(41,61,50,.18); }
+.block-grip { touch-action:none; display:flex; align-items:center; padding:.5rem .35rem; font-size:1.25rem; color:var(--tblr-secondary); }
+.block-n { flex:none; width:1.6rem; height:1.6rem; border-radius:50%; background:#e9eadb; font-size:.8rem; font-weight:600; display:flex; align-items:center; justify-content:center; }
+.block-text { flex:1; min-width:0; }
+.edit-split.on { display:grid; grid-template-columns:minmax(0,1fr) 430px; gap:1.5rem; align-items:start; }
+.edit-split.on.desk { grid-template-columns:minmax(0,1fr) minmax(0,1.15fr); }
+.edit-split.on .edit-main .col-lg-5, .edit-split.on .edit-main .col-lg-7 { width:100%; }
+.edit-preview { position:sticky; top:1rem; }
+.preview-wrap { height:calc(100vh - 9.5rem); min-height:22rem; overflow:hidden; border:1px solid var(--tblr-border-color); border-radius:12px; background:#f8f6ef; }
+.preview-wrap iframe { display:block; border:0; transform-origin:0 0; background:#f8f6ef; }
+@media (max-width: 991.98px) {
+  .edit-split.on { display:block; }
+  .edit-preview { position:fixed; inset:0; z-index:1040; background:#f8f6ef; padding:.75rem; overflow:auto; }
+  .preview-wrap { height:calc(100vh - 8.5rem); }
+}
 .field-row { border:1px solid var(--tblr-border-color); border-radius:var(--tblr-border-radius); padding:.75rem; margin-bottom:.75rem; background:var(--tblr-bg-surface); }
 @media print { body { background:#fff !important; } }
 .qr-thumb { border:1px solid var(--tblr-border-color); border-radius:var(--tblr-border-radius); background:#fff; display:block; }

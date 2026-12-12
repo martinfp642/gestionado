@@ -48,6 +48,34 @@
       <label class="form-label"><strong>Paso 2.</strong> Para confirmar, escribí el nombre exacto: <span class="font-monospace">${e(name)}</span></label>
       <input class="form-control" data-typed autocomplete="off" aria-label="Nombre para confirmar"></div>
     <div class="modal-footer"><button type="button" class="btn btn-link link-secondary me-auto" data-bs-dismiss="modal">Cancelar</button><button class="btn btn-danger" disabled><i class="ti ti-trash me-1"></i>Eliminar</button></div></form></div></div>`;
+  // ---------- Bloques que se mueven (arrastrando o con las flechas) ----------
+  const blockHtml = (id, n, title, sub, total) => `<div class="block" data-block="${e(id)}"><span class="block-grip" title="Arrastrar" aria-hidden="true"><i class="ti ti-grip-vertical"></i></span>
+    <span class="block-n">${n}</span><div class="block-text"><div class="fw-medium text-truncate">${title}</div>${sub ? `<div class="small text-secondary text-truncate">${sub}</div>` : ''}</div>
+    <button type="button" class="btn btn-icon btn-sm" data-move="-1" aria-label="Subir «${title}»" title="Subir" ${n === 1 ? 'disabled' : ''}><i class="ti ti-arrow-up"></i></button>
+    <button type="button" class="btn btn-icon btn-sm" data-move="1" aria-label="Bajar «${title}»" title="Bajar" ${n === total ? 'disabled' : ''}><i class="ti ti-arrow-down"></i></button></div>`;
+  // onOrder recibe los identificadores en su nuevo orden y, si se usó una flecha, cuál conservar enfocada.
+  function sortable(box, onOrder) {
+    const ids = () => $$('[data-block]', box).map((x) => x.dataset.block);
+    box.addEventListener('pointerdown', (ev) => {
+      const blk = ev.target.closest('[data-block]'); if (!blk || ev.target.closest('button') || ev.button > 0) return;
+      if (ev.pointerType !== 'mouse' && !ev.target.closest('.block-grip')) return;
+      ev.preventDefault(); blk.classList.add('dragging'); try { box.setPointerCapture(ev.pointerId); } catch { /* sin captura */ }
+      const move = (mv) => {
+        const others = $$('[data-block]', box).filter((x) => x !== blk);
+        const next = others.find((x) => { const r = x.getBoundingClientRect(); return mv.clientY < r.top + r.height / 2; });
+        if (next) { if (blk.nextElementSibling !== next) box.insertBefore(blk, next); } else if (others.length && others[others.length - 1].nextElementSibling !== blk) others[others.length - 1].after(blk);
+      };
+      const end = () => { ['pointermove', 'pointerup', 'pointercancel'].forEach((t, i) => box.removeEventListener(t, i ? end : move)); blk.classList.remove('dragging'); onOrder(ids()); };
+      box.addEventListener('pointermove', move); box.addEventListener('pointerup', end); box.addEventListener('pointercancel', end);
+    });
+    box.addEventListener('click', (ev) => {
+      const b = ev.target.closest('[data-move]'); if (!b) return;
+      const list = ids(), i = list.indexOf(b.closest('[data-block]').dataset.block), j = i + Number(b.dataset.move); if (j < 0 || j >= list.length) return;
+      const id = list[i]; [list[i], list[j]] = [list[j], list[i]]; onOrder(list);
+      const again = $$('[data-block]', box).find((x) => x.dataset.block === id); if (again) (($(`[data-move="${b.dataset.move}"]:not(:disabled)`, again)) || $('[data-move]:not(:disabled)', again)).focus();
+    });
+  }
+
   function bindDelete(onDelete) {
     $$('form[data-delete]').forEach((form) => {
       const ack = $('[data-ack]', form), typed = $('[data-typed]', form), btn = $('.btn-danger', form);
@@ -334,22 +362,33 @@
         <div class="mb-3"><label class="form-label" for="docs">Qué tienen que llevar (un ítem por línea)</label><textarea class="form-control" id="docs" name="docs" rows="5">${e((c.docs || []).join('\n'))}</textarea></div>
         <label class="form-label">Archivos para descargar</label><div class="form-hint mb-2">Se muestran bien visibles al principio de la página, con un botón de descarga cada uno.</div><div data-list>${((c.links || []).length ? c.links : [{ label: '', url: '' }]).map((l) => item(`<input class="form-control" name="link_label" value="${e(l.label)}" placeholder="Nombre (ej.: Ficha de salud)" aria-label="Nombre del archivo"><input class="form-control" name="link_url" value="${e(l.url)}" placeholder="https://…" aria-label="Enlace">`)).join('')}
           <button type="button" class="btn btn-sm" data-add><i class="ti ti-plus me-1"></i>Agregar archivo</button></div><div class="form-hint">Pegá el enlace para compartir del archivo (por ejemplo, de Drive).</div>
-        <div class="mt-3"><label class="form-label" for="linksNote">Texto que acompaña los archivos</label><textarea class="form-control" id="linksNote" name="linksNote" rows="3" placeholder="Ej.: No es obligatorio traerlos completos, pero agiliza el trámite.">${e(c.linksNote || '')}</textarea></div></div></div>`;
+        <div class="mt-3"><label class="form-label" for="linksNote">Texto que acompaña los archivos</label><textarea class="form-control" id="linksNote" name="linksNote" rows="3" placeholder="Ej.: No es obligatorio traerlos completos, pero agiliza el trámite.">${e(c.linksNote || '')}</textarea></div></div></div>
+      <div class="card mt-3"><div class="card-header"><h3 class="card-title">Orden de la página</h3></div><div class="card-body">
+        <div class="form-hint mb-3">Así se ordenan los bloques en la página que ve la gente. Arrastralos desde <i class="ti ti-grip-vertical"></i> o usá las flechas.</div><div id="layout"></div></div></div>`;
     const ballot = type !== 'votacion' ? '' : `<div class="card"><div class="card-header"><h3 class="card-title">Boleta</h3></div><div class="card-body"><fieldset ${dis}>
       <div class="mb-3"><label class="form-label required" for="question">Pregunta</label><input class="form-control" id="question" name="question" value="${e(c.question)}" maxlength="300" placeholder="Ej.: ¿Quién debe integrar la comisión directiva?"></div>
       <div class="mb-3"><label class="form-label required" for="options">Opciones (una por línea)</label><textarea class="form-control" id="options" name="options" rows="5" placeholder="Lista A&#10;Lista B">${e((c.options || []).join('\n'))}</textarea></div>
       <label class="form-check mb-0"><input class="form-check-input" type="checkbox" name="allowBlank" value="1" ${c.allowBlank ? 'checked' : ''}><span class="form-check-label">Permitir voto en blanco</span></label></fieldset></div></div>`;
-    view.innerHTML = page(header(`<a href="#/p/${m.project.id}" class="text-reset">${e(m.project.name)}</a> / <a href="#/m/${id}" class="text-reset">${e(m.meta.title)}</a>`, `Configurar ${G.TYPE_META[type].label.toLowerCase()}`), `
+    view.innerHTML = page(header(`<a href="#/p/${m.project.id}" class="text-reset">${e(m.project.name)}</a> / <a href="#/m/${id}" class="text-reset">${e(m.meta.title)}</a>`, `Configurar ${G.TYPE_META[type].label.toLowerCase()}`, '<button type="button" class="btn" id="toggle-preview" aria-pressed="false"><i class="ti ti-eye me-1"></i>Vista previa y simulador</button>'), `
+      <div class="edit-split" id="split"><div class="edit-main">
       <form id="edit-form" class="row row-cards">
       ${locked ? `<div class="col-12"><div class="alert alert-info mb-0"><i class="ti ti-lock me-1"></i>${type === 'votacion' ? 'La votación ya fue abierta: la pregunta y las opciones no se pueden cambiar.' : 'Ya está publicado o tiene respuestas: los campos y horarios quedan fijos para no desordenar la hoja de Drive. Podés cambiar los textos.'}</div></div>` : ''}
       <div class="col-lg-${type === 'votacion' ? 12 : 5}"><div class="card mb-3"><div class="card-header"><h3 class="card-title">Presentación</h3></div><div class="card-body">
         <div class="mb-3"><label class="form-label required" for="title">Título</label><input class="form-control" id="title" name="title" value="${e(m.meta.title)}" maxlength="150" required></div>
         <div><label class="form-label" for="description">Descripción</label><textarea class="form-control" id="description" name="description" rows="3" maxlength="1000">${e(m.meta.description)}</textarea><div class="form-hint">Se muestra arriba de la página pública.</div></div></div></div>${ballot}${turnos}</div>
-      ${type === 'votacion' ? '' : `<div class="col-lg-7"><div class="card"><div class="card-header"><h3 class="card-title">Campos del formulario</h3></div><div class="card-body"><div id="fields"></div>
+      ${type === 'votacion' ? '' : `<div class="col-lg-7"><div class="card"><div class="card-header"><h3 class="card-title">Campos del formulario</h3>${locked ? '' : '<div class="card-actions"><button type="button" class="btn btn-sm" id="move-fields" aria-pressed="false"><i class="ti ti-arrows-move me-1"></i>Mover bloques</button></div>'}</div><div class="card-body">
+        <div class="form-hint mb-3" id="move-hint" hidden>Arrastrá cada bloque desde <i class="ti ti-grip-vertical"></i> o usá las flechas. Al terminar, tocá «Listo».</div><div id="fields"></div>
         ${locked ? '' : '<button type="button" class="btn" id="add-field"><i class="ti ti-plus me-1"></i>Agregar campo</button>'}<div class="form-hint mt-2">Cada campo es una columna en tu hoja de Drive.</div></div></div></div>`}
       <div class="col-12 d-flex justify-content-end gap-2"><a href="#/m/${id}" class="btn btn-link link-secondary">Cancelar</a><button class="btn btn-primary"><i class="ti ti-device-floppy me-1"></i>Guardar</button></div></form>
       <div class="card mt-4"><div class="card-status-start bg-danger"></div><div class="card-body d-flex align-items-center"><div class="flex-fill"><h3 class="card-title mb-1">Eliminar esta herramienta</h3>
-        <div class="text-secondary">Deja de funcionar su enlace y su hoja va a la papelera de tu Drive.</div></div><button class="btn btn-outline-danger ms-3" data-bs-toggle="modal" data-bs-target="#delete-module"><i class="ti ti-trash me-1"></i>Eliminar</button></div></div>
+        <div class="text-secondary">Deja de funcionar su enlace y su hoja va a la papelera de tu Drive.</div></div><button class="btn btn-outline-danger ms-3" data-bs-toggle="modal" data-bs-target="#delete-module"><i class="ti ti-trash me-1"></i>Eliminar</button></div></div></div>
+      <aside class="edit-preview" id="preview" data-dev="phone" aria-label="Vista previa" hidden>
+        <div class="d-flex align-items-center flex-wrap gap-2 mb-2"><strong class="me-auto">Vista previa</strong>
+          <div class="btn-group" role="group" aria-label="Tamaño de pantalla"><button type="button" class="btn btn-sm active" data-dev="phone"><i class="ti ti-device-mobile me-1"></i>Celular</button><button type="button" class="btn btn-sm" data-dev="desk"><i class="ti ti-device-desktop me-1"></i>Computadora</button></div>
+          <button type="button" class="btn btn-sm" id="preview-reset" title="Empezar la simulación de nuevo"><i class="ti ti-refresh me-1"></i>Reiniciar</button>
+          <button type="button" class="btn btn-icon btn-sm" id="preview-close" aria-label="Cerrar la vista previa"><i class="ti ti-x"></i></button></div>
+        <div class="preview-wrap" id="preview-wrap"><iframe id="preview-frame" title="Vista previa de la página pública"></iframe></div>
+        <div class="form-hint mt-2">Se actualiza sola mientras editás. Podés completarla y enviarla: es una simulación y no guarda nada.</div></aside></div>
       ${deleteModal('delete-module', G.TYPE_META[type].label.toLowerCase(), m.meta.title, ['El enlace y el código QR <strong>dejan de funcionar</strong>.',
         'La hoja con sus respuestas va a la <strong>papelera de tu Google Drive</strong>, de donde se puede recuperar durante 30 días.'])}`);
     bindDelete(async () => {
@@ -366,7 +405,11 @@
     }; });
     // Constructor de campos
     const fields = JSON.parse(JSON.stringify(c.fields || [])), box = $('#fields');
+    let moving = false, layout = G.layout(c), refresh = () => {};
     const renderFields = () => {
+      refresh();
+      if (moving) { box.innerHTML = fields.length ? fields.map((f, i) => blockHtml(i, i + 1, e(f.label.trim() || 'Campo sin nombre'), e(G.FIELD_TYPES[f.type] || '') + (f.required ? ' · Obligatorio' : ''), fields.length)).join('')
+        : '<div class="text-secondary">Todavía no hay campos para mover.</div>'; return; }
       box.innerHTML = fields.map((f, i) => `<div class="field-row" data-i="${i}"><div class="row g-2 align-items-center">
         <div class="col-12"><input class="form-control" data-k="label" value="${e(f.label)}" placeholder="Pregunta o dato a pedir" aria-label="Nombre del campo" ${dis}></div>
         <div class="col"><select class="form-select" data-k="type" aria-label="Tipo de campo" ${dis}>${Object.entries(G.FIELD_TYPES).map(([k, v]) => `<option value="${k}" ${k === f.type ? 'selected' : ''}>${v}</option>`).join('')}</select></div>
@@ -375,8 +418,17 @@
           .map(([icon, t, act, off]) => `<button type="button" class="btn btn-icon btn-sm" data-act="${act}" title="${t}" aria-label="${t}" ${off || locked ? 'disabled' : ''}><i class="ti ti-${icon}"></i></button>`).join('')}</div></div>
         ${f.type === 'select' || f.type === 'radio' ? `<textarea class="form-control mt-2" rows="3" data-k="options" placeholder="Opciones, una por línea" aria-label="Opciones" ${dis}>${e((f.options || []).join('\n'))}</textarea>` : ''}</div>`).join('');
     };
+    const lay = $('#layout');
+    if (lay) {
+      const renderLayout = () => { refresh(); lay.innerHTML = layout.map((k, i) => blockHtml(k, i + 1, G.TURNOS_BLOCKS[k], '', layout.length)).join(''); };
+      renderLayout(); sortable(lay, (order) => { layout = order; renderLayout(); });
+    }
     if (box) {
       renderFields();
+      sortable(box, (order) => { fields.splice(0, fields.length, ...order.map((i) => fields[i])); renderFields(); });
+      const mv = $('#move-fields'), addBtn = $('#add-field');
+      if (mv) mv.onclick = () => { moving = !moving; mv.setAttribute('aria-pressed', moving); mv.classList.toggle('btn-primary', moving);
+        mv.innerHTML = moving ? '<i class="ti ti-check me-1"></i>Listo' : '<i class="ti ti-arrows-move me-1"></i>Mover bloques'; $('#move-hint').hidden = !moving; addBtn.hidden = moving; renderFields(); };
       box.oninput = (ev) => { const row = ev.target.closest('[data-i]'), k = ev.target.dataset.k; if (!row || !k) return; const f = fields[row.dataset.i];
         if (k === 'required') f.required = ev.target.checked; else if (k === 'options') f.options = ev.target.value.split('\n').map((s) => s.trim()).filter(Boolean); else f[k] = ev.target.value;
         if (k === 'type') renderFields(); };
@@ -384,15 +436,15 @@
         if (a === 'del') fields.splice(i, 1); else { const j = a === 'up' ? i - 1 : i + 1; [fields[i], fields[j]] = [fields[j], fields[i]]; } renderFields(); };
       const add = $('#add-field'); if (add) add.onclick = () => { fields.push({ label: '', type: 'text', required: false, options: [] }); renderFields(); $$('[data-k=label]', box).pop().focus(); };
     }
-    $('#edit-form').onsubmit = async (ev) => {
-      ev.preventDefault(); busy(ev.submitter, true);
-      const fd = new FormData(ev.target), s = (k, max = 2000) => String(fd.get(k) || '').trim().slice(0, max), lines = (k) => s(k, 5000).split('\n').map((x) => x.trim()).filter(Boolean);
+    // Lo que hay en pantalla, con la misma forma en que se guarda.
+    const collect = () => {
+      const fd = new FormData($('#edit-form')), s = (k, max = 2000) => String(fd.get(k) || '').trim().slice(0, max), lines = (k) => s(k, 5000).split('\n').map((x) => x.trim()).filter(Boolean);
       const meta = { ...m.meta, title: s('title', 150) || m.meta.title, description: s('description', 1000), config: { ...c } }, n = meta.config;
       if (type === 'votacion') { if (!locked) { n.question = s('question', 300); n.options = [...new Set(lines('options'))].slice(0, 50); n.allowBlank = Boolean(fd.get('allowBlank')); } }
       else {
         if (!locked) n.fields = fields.filter((f) => f.label.trim()).slice(0, 40).map((f, i) => ({ id: 'c' + (i + 1), label: f.label.trim().slice(0, 200), type: G.FIELD_TYPES[f.type] ? f.type : 'text', required: Boolean(f.required), options: (f.options || []).slice(0, 50) }));
         if (type === 'turnos') {
-          n.info = s('info', 3000); n.docs = lines('docs'); n.linksNote = s('linksNote', 600);
+          n.layout = layout; n.info = s('info', 3000); n.docs = lines('docs'); n.linksNote = s('linksNote', 600);
           const urls = fd.getAll('link_url');
           n.links = fd.getAll('link_label').map((label, i) => ({ label: String(label).trim(), url: String(urls[i] || '').trim() })).filter((l) => l.label && /^https?:\/\//.test(l.url));
           if (!locked) {
@@ -403,6 +455,25 @@
           }
         }
       }
+      return meta;
+    };
+    // Vista previa y simulador: la página pública en un marco, alimentada con el borrador.
+    const split = $('#split'), pv = $('#preview'), frame = $('#preview-frame'), wrap = $('#preview-wrap'), tgl = $('#toggle-preview');
+    let pvReady = false, pvLast = '', pvTimer = 0;
+    const pvSend = (reset) => { if (pv.hidden || !pvReady) return; const meta = collect(), j = JSON.stringify(meta); if (!reset && j === pvLast) return; pvLast = j; frame.contentWindow.postMessage({ gst: 'preview', meta, reset: Boolean(reset) }, location.origin); };
+    refresh = () => { clearTimeout(pvTimer); pvTimer = setTimeout(pvSend, 250); };
+    const fit = () => { if (pv.hidden) return; const w = pv.dataset.dev === 'desk' ? 1100 : 390, sc = Math.min(1, wrap.clientWidth / w);
+      frame.style.width = w + 'px'; frame.style.transform = `scale(${sc})`; frame.style.height = (wrap.clientHeight / sc) + 'px'; frame.style.marginLeft = Math.max(0, (wrap.clientWidth - w * sc) / 2) + 'px'; };
+    const pvToggle = (on) => { pv.hidden = !on; split.classList.toggle('on', on); tgl.setAttribute('aria-pressed', on); tgl.classList.toggle('btn-primary', on);
+      if (on) { if (!frame.getAttribute('src')) frame.src = '../r/?preview=1'; fit(); pvLast = ''; pvSend(); } };
+    window.onmessage = (ev) => { if (ev.origin === location.origin && ev.source === frame.contentWindow && ev.data && ev.data.gst === 'preview-ready') { pvReady = true; pvLast = ''; pvSend(); } };
+    window.onresize = fit;
+    tgl.onclick = () => pvToggle(pv.hidden); $('#preview-close').onclick = () => pvToggle(false); $('#preview-reset').onclick = () => pvSend(true);
+    $$('[data-dev]', pv).forEach((b) => { b.onclick = () => { pv.dataset.dev = b.dataset.dev; split.classList.toggle('desk', b.dataset.dev === 'desk'); $$('[data-dev]', pv).forEach((x) => x.classList.toggle('active', x === b)); fit(); }; });
+    ['input', 'change', 'click'].forEach((t) => $('#edit-form').addEventListener(t, () => refresh()));
+    $('#edit-form').onsubmit = async (ev) => {
+      ev.preventDefault(); busy(ev.submitter, true);
+      const meta = collect();
       await D.saveMeta(id, meta, !locked);
       setFlash('success', 'Cambios guardados.'); go('#/m/' + id);
     };
