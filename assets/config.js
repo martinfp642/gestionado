@@ -4,6 +4,6 @@
 // la lista de «Orígenes autorizados de JavaScript» del cliente en Google Cloud.
 window.GESTIONADO = {
   // Pegá acá el «ID de cliente» (termina en .apps.googleusercontent.com):
-  GOOGLE_CLIENT_ID: '',
+  GOOGLE_CLIENT_ID: '18740301115-uk8ads2rrp5r5vqmijbk03ijjng5mk5b.apps.googleusercontent.com',
   ROOT_FOLDER: 'Gestionado Archivos',
 };
