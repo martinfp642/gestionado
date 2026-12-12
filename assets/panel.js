@@ -31,6 +31,9 @@
       info: 'Si el estudiante quedó asignado a este liceo y la familia desea solicitar un cambio de centro, debe hacerlo a través del Formulario Único de Cambio de Centro de CODICEN, disponible en www.anep.edu.uy, del 14/12/2026 al 31/01/2027. En ese caso no corresponde confirmar la inscripción.',
       docs: ['Cédula de identidad o pasaporte vigente del estudiante.', 'Cédula de identidad o pasaporte vigente del adulto responsable.', 'Carné de aptitud física vigente.',
         'Informes psicológicos o psicopedagógicos, en caso de contar con ellos.', 'Si es posible, la Ficha Socioeducativa y la Ficha de Salud Estudiantil impresas y completas (también se pueden completar en el liceo).'],
+      // Fichas en blanco publicadas con el sitio (carpeta plantillas/inscripciones)
+      linkFiles: [['Ficha Socioeducativa', 'ficha-socioeducativa.pdf'], ['Ficha de Salud Estudiantil', 'ficha-de-salud-estudiantil.pdf']],
+      linksNote: 'Si querés y podés, descargá estas dos fichas y traelas impresas y completas el día del turno. No es obligatorio, pero agiliza el trámite. Si no, las completás en el liceo.',
       links: [],
       fields: [['Nombre y apellido del estudiante', 'text', true], ['Cédula del estudiante', 'text', true], ['Nombre y apellido del adulto responsable', 'text', true],
         ['Teléfono de contacto', 'tel', true], ['Correo electrónico', 'email', false]].map(([label, type, required], i) => ({ id: 'c' + (i + 1), label, type, required, options: [] })),
@@ -124,7 +127,10 @@
     $$('form[data-new]').forEach((form) => { form.onsubmit = async (ev) => {
       ev.preventDefault(); busy(ev.submitter, true);
       const kind = form.dataset.new;
-      const meta = kind === 'template' ? { type: 'turnos', title: TEMPLATE.title, description: TEMPLATE.description, status: 'draft', config: JSON.parse(JSON.stringify(TEMPLATE.config)) }
+      const tpl = JSON.parse(JSON.stringify(TEMPLATE.config));
+      tpl.links = tpl.linkFiles.map(([label, file]) => ({ label, url: new URL('../plantillas/inscripciones/' + file, location.href).href }));
+      delete tpl.linkFiles;
+      const meta = kind === 'template' ? { type: 'turnos', title: TEMPLATE.title, description: TEMPLATE.description, status: 'draft', config: tpl }
         : { type: kind, title: String(new FormData(form).get('title')).trim(), description: '', status: 'draft', config: DEFAULTS[kind]() };
       go(`#/m/${await D.createModule(id, meta)}/edit`);
     }; });
@@ -286,8 +292,9 @@
       <div class="card"><div class="card-header"><h3 class="card-title">Información para quien reserva</h3></div><div class="card-body">
         <div class="mb-3"><label class="form-label" for="info">Aviso importante</label><textarea class="form-control" id="info" name="info" rows="4">${e(c.info)}</textarea></div>
         <div class="mb-3"><label class="form-label" for="docs">Qué tienen que llevar (un ítem por línea)</label><textarea class="form-control" id="docs" name="docs" rows="5">${e((c.docs || []).join('\n'))}</textarea></div>
-        <label class="form-label">Archivos para descargar</label><div data-list>${((c.links || []).length ? c.links : [{ label: '', url: '' }]).map((l) => item(`<input class="form-control" name="link_label" value="${e(l.label)}" placeholder="Nombre (ej.: Ficha de salud)" aria-label="Nombre del archivo"><input class="form-control" name="link_url" value="${e(l.url)}" placeholder="https://…" aria-label="Enlace">`)).join('')}
-          <button type="button" class="btn btn-sm" data-add><i class="ti ti-plus me-1"></i>Agregar archivo</button></div><div class="form-hint">Pegá el enlace para compartir del archivo (por ejemplo, de Drive).</div></div></div>`;
+        <label class="form-label">Archivos para descargar</label><div class="form-hint mb-2">Se muestran bien visibles al principio de la página, con un botón de descarga cada uno.</div><div data-list>${((c.links || []).length ? c.links : [{ label: '', url: '' }]).map((l) => item(`<input class="form-control" name="link_label" value="${e(l.label)}" placeholder="Nombre (ej.: Ficha de salud)" aria-label="Nombre del archivo"><input class="form-control" name="link_url" value="${e(l.url)}" placeholder="https://…" aria-label="Enlace">`)).join('')}
+          <button type="button" class="btn btn-sm" data-add><i class="ti ti-plus me-1"></i>Agregar archivo</button></div><div class="form-hint">Pegá el enlace para compartir del archivo (por ejemplo, de Drive).</div>
+        <div class="mt-3"><label class="form-label" for="linksNote">Texto que acompaña los archivos</label><textarea class="form-control" id="linksNote" name="linksNote" rows="3" placeholder="Ej.: No es obligatorio traerlos completos, pero agiliza el trámite.">${e(c.linksNote || '')}</textarea></div></div></div>`;
     const ballot = type !== 'votacion' ? '' : `<div class="card"><div class="card-header"><h3 class="card-title">Boleta</h3></div><div class="card-body"><fieldset ${dis}>
       <div class="mb-3"><label class="form-label required" for="question">Pregunta</label><input class="form-control" id="question" name="question" value="${e(c.question)}" maxlength="300" placeholder="Ej.: ¿Quién debe integrar la comisión directiva?"></div>
       <div class="mb-3"><label class="form-label required" for="options">Opciones (una por línea)</label><textarea class="form-control" id="options" name="options" rows="5" placeholder="Lista A&#10;Lista B">${e((c.options || []).join('\n'))}</textarea></div>
@@ -336,7 +343,7 @@
       else {
         if (!locked) n.fields = fields.filter((f) => f.label.trim()).slice(0, 40).map((f, i) => ({ id: 'c' + (i + 1), label: f.label.trim().slice(0, 200), type: G.FIELD_TYPES[f.type] ? f.type : 'text', required: Boolean(f.required), options: (f.options || []).slice(0, 50) }));
         if (type === 'turnos') {
-          n.info = s('info', 3000); n.docs = lines('docs');
+          n.info = s('info', 3000); n.docs = lines('docs'); n.linksNote = s('linksNote', 600);
           const urls = fd.getAll('link_url');
           n.links = fd.getAll('link_label').map((label, i) => ({ label: String(label).trim(), url: String(urls[i] || '').trim() })).filter((l) => l.label && /^https?:\/\//.test(l.url));
           if (!locked) {

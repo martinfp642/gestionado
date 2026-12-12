@@ -95,3 +95,5 @@ a { text-underline-offset:3px; }
 .qr-poster svg { width:100%; height:auto; display:block; }
 .code-box { font-family:var(--tblr-font-monospace); font-size:.75rem; height:12rem; white-space:pre; }
 .setup-steps li { margin-bottom:.6rem; }
+.downloads { background:var(--gst-sage-lt); border-color:var(--gst-sage); }
+.downloads .btn-lg { white-space:normal; }

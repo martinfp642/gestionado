@@ -11,6 +11,13 @@
   const intro = (m) => `<h1 class="h2 mb-1">${e(m.title)}</h1>${m.description ? `<p class="text-secondary pre-line">${e(m.description)}</p>` : ''}`;
   const fieldsHtml = (fields, values, errors) => fields.map((f) => G.fieldHtml(f, values[f.id], (errors || {})[f.id])).join('');
 
+  // Archivos para descargar: botones grandes, un clic cada uno.
+  const downloads = (c, title) => ((c.links || []).length ? `<div class="card downloads my-3"><div class="card-body">
+    <h3 class="card-title mb-1"><i class="ti ti-file-download me-1"></i>${title}</h3>
+    <p class="mb-3">${e(c.linksNote || 'Podés descargar estos archivos.')}</p>
+    <div class="row g-2">${c.links.map((l) => `<div class="col-sm"><a class="btn btn-primary btn-lg w-100" href="${e(l.url)}" download target="_blank" rel="noopener"><i class="ti ti-download me-2"></i>${e(l.label)}</a></div>`).join('')}</div>
+    </div></div>` : '');
+
   function closed(m) {
     show(m.status === 'draft' ? G.message('clock', 'secondary', 'Todavía no está disponible', 'Esta página aún no fue publicada por quien la organiza.')
       : G.message('lock', 'secondary', 'Ya no recibe respuestas', `«${m.title}» fue cerrado por quien lo organiza.`));
@@ -34,6 +41,7 @@
     const active = (s.days.find((d) => chosen.startsWith(d.date)) || s.days.find((d) => d.used < d.total) || s.days[0] || {}).date;
     show(`<form class="card card-md" novalidate><div class="card-status-top bg-primary"></div><div class="card-body">${intro(m)}
       ${c.info ? `<div class="alert alert-info"><div class="d-flex"><i class="ti ti-info-circle fs-2 me-2"></i><div class="pre-line">${e(c.info)}</div></div></div>` : ''}
+      ${downloads(c, 'Fichas para descargar (opcional)')}
       <h3 class="mt-4"><span class="badge bg-primary text-primary-fg me-2">1</span>Elegí día y horario</h3>${errBox(error && error.message)}
       ${s.used >= s.total ? '<div class="alert alert-warning">No quedan turnos disponibles.</div>' : ''}
       <ul class="nav nav-pills day-pills mb-3" role="tablist">${s.days.map((d) => { const left = d.total - d.used; return `<li class="nav-item" role="presentation"><button type="button" class="nav-link ${d.date === active ? 'active' : ''}" data-day="${d.date}" role="tab" aria-selected="${d.date === active}">
@@ -43,7 +51,6 @@
         <span class="slot-left">${x.free ? (s.cap > 1 ? `${x.free} de ${s.cap}` : 'Libre') : 'Completo'}</span></span></label>`; }).join('')}</div>`).join('')}
       <h3 class="mt-4"><span class="badge bg-primary text-primary-fg me-2">2</span>Tus datos</h3>${fieldsHtml(c.fields, values, error && error.fields)}
       ${(c.docs || []).length ? `<h3 class="mt-4"><i class="ti ti-clipboard-list me-1"></i>Qué tenés que llevar</h3><ul class="mb-0">${c.docs.map((d) => `<li>${e(d)}</li>`).join('')}</ul>` : ''}
-      ${(c.links || []).length ? `<div class="btn-list mt-3">${c.links.map((l) => `<a class="btn btn-outline-secondary" href="${e(l.url)}" target="_blank" rel="noopener"><i class="ti ti-download me-1"></i>${e(l.label)}</a>`).join('')}</div>` : ''}
       </div><div class="card-footer text-end"><button class="btn btn-primary"><i class="ti ti-calendar-check me-1"></i>Reservar turno</button></div></form>`, true);
     $$('[data-day]', root).forEach((b) => { b.onclick = () => {
       $$('[data-day]', root).forEach((x) => { x.classList.toggle('active', x === b); x.setAttribute('aria-selected', x === b); });
@@ -59,6 +66,7 @@
         show(`<div class="card card-md"><div class="card-status-top bg-success"></div><div class="card-body text-center py-4"><span class="avatar avatar-xl rounded-circle bg-success-lt mb-3"><i class="ti ti-calendar-check fs-1"></i></span>
           <h1 class="h2">¡Turno reservado!</h1><p class="text-secondary">${e(m.title)}</p><div class="display-6 fw-bold">${e(r.time)} h</div><div class="fs-3 mb-3">${e(G.dayLabel(r.date))}</div>
           <div class="text-secondary small">Código de reserva</div><div class="fs-2 font-monospace fw-bold mb-3">${e(r.code)}</div><button class="btn d-print-none" id="print"><i class="ti ti-printer me-1"></i>Imprimir o guardar</button></div>
+          ${(c.links || []).length ? `<div class="card-body d-print-none">${downloads(c, 'Fichas para descargar (opcional)')}</div>` : ''}
           ${(c.docs || []).length ? `<div class="card-body"><h3 class="card-title">Recordá llevar</h3><ul class="mb-0">${c.docs.map((d) => `<li>${e(d)}</li>`).join('')}</ul></div>` : ''}</div>`);
         $('#print').onclick = () => window.print();
       } catch (err) {
