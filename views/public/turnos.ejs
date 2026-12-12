@@ -1,0 +1,51 @@
+<%- include('../partials/pub-top', { title: mod.title, wide: true }) %>
+<% const c = mod.config, chosen = values.slot || ''; %>
+<form class="card card-md" method="post" novalidate>
+  <div class="card-status-top bg-teal"></div>
+  <div class="card-body">
+    <h1 class="h2 mb-1"><%= mod.title %></h1>
+    <% if (mod.description) { %><p class="text-secondary pre-line"><%= mod.description %></p><% } %>
+    <% if (c.info) { %><div class="alert alert-info"><div class="d-flex"><i class="ti ti-info-circle fs-2 me-2"></i><div class="pre-line"><%= c.info %></div></div></div><% } %>
+    <input type="hidden" name="_csrf" value="<%= csrf %>">
+
+    <h3 class="mt-4"><span class="badge bg-teal text-teal-fg me-2">1</span>Elegí día y horario</h3>
+    <% if (slotError) { %><div class="alert alert-danger"><%= slotError %></div><% } %>
+    <% if (state.used >= state.total) { %><div class="alert alert-warning">No quedan turnos disponibles.</div><% } %>
+    <% const activeDay = (state.days.find((d) => chosen.startsWith(d.date)) || state.days.find((d) => d.used < d.total) || state.days[0] || {}).date; %>
+    <ul class="nav nav-pills day-pills mb-3" role="tablist">
+      <% state.days.forEach((d) => { const left = d.total - d.used; %>
+        <li class="nav-item" role="presentation"><button type="button" class="nav-link <%= d.date === activeDay ? 'active' : '' %>" data-bs-toggle="pill" data-bs-target="#dia-<%= d.date %>" role="tab">
+          <span class="fw-medium"><%= d.label %></span><span class="small d-block opacity-75"><%= left ? `${left} ${left === 1 ? 'lugar' : 'lugares'}` : 'Completo' %></span></button></li>
+      <% }) %>
+    </ul>
+    <div class="tab-content">
+      <% state.days.forEach((d) => { %>
+        <div class="tab-pane <%= d.date === activeDay ? 'active show' : '' %>" id="dia-<%= d.date %>" role="tabpanel">
+          <div class="slot-grid">
+            <% d.slots.forEach((s) => { const val = `${d.date} ${s.time}`; %>
+              <label class="slot <%= s.free ? '' : 'slot-full' %>">
+                <input type="radio" name="slot" value="<%= val %>" <%= s.free ? '' : 'disabled' %> <%= chosen === val ? 'checked' : '' %> required>
+                <span class="slot-box"><span class="slot-time"><%= s.time %></span>
+                  <span class="slot-left"><%= s.free ? (state.cap > 1 ? `${s.free} de ${state.cap}` : 'Libre') : 'Completo' %></span></span>
+              </label>
+            <% }) %>
+          </div>
+        </div>
+      <% }) %>
+    </div>
+
+    <h3 class="mt-4"><span class="badge bg-teal text-teal-fg me-2">2</span>Tus datos</h3>
+    <% if (Object.keys(errors).length) { %><div class="alert alert-danger">Revisá los datos marcados en rojo.</div><% } %>
+    <% c.fields.forEach((f) => { %><%- include('../partials/field', { f, values, errors }) %><% }) %>
+
+    <% if ((c.docs || []).length) { %>
+      <h3 class="mt-4"><i class="ti ti-clipboard-list me-1"></i>Qué tenés que llevar</h3>
+      <ul class="mb-0"><% c.docs.forEach((d) => { %><li><%= d %></li><% }) %></ul>
+    <% } %>
+    <% if ((c.links || []).length) { %>
+      <div class="btn-list mt-3"><% c.links.forEach((l) => { %><a class="btn btn-outline-secondary" href="<%= l.url %>" target="_blank" rel="noopener"><i class="ti ti-download me-1"></i><%= l.label %></a><% }) %></div>
+    <% } %>
+  </div>
+  <div class="card-footer text-end"><button class="btn btn-teal"><i class="ti ti-calendar-check me-1"></i>Reservar turno</button></div>
+</form>
+<%- include('../partials/pub-foot') %>

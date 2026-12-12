@@ -1,0 +1,15 @@
+<% const meta = L.TYPE_META[mod.type], st = L.STATUS[mod.status]; %>
+<div class="page-header d-print-none"><div class="container-xl">
+  <div class="row g-2 align-items-center">
+    <div class="col">
+      <div class="page-pretitle"><a href="/app" class="text-reset">Proyectos</a> / <a href="/app/p/<%= project.id %>" class="text-reset"><%= project.name %></a></div>
+      <h2 class="page-title"><span class="avatar avatar-sm bg-<%= meta.color %>-lt me-2"><i class="ti ti-<%= meta.icon %>"></i></span><%= mod.title %>
+        <span class="badge bg-<%= st.color %>-lt ms-2"><%= st.label %></span></h2>
+    </div>
+    <div class="col-auto ms-auto btn-list">
+      <% if (locals.sheetUrl) { %><a href="<%= sheetUrl %>" target="_blank" rel="noopener" class="btn"><i class="ti ti-brand-google-drive me-1"></i>Ver en Drive</a><% } %>
+      <% if (mod.sheet_id && mod.type !== 'votacion') { %><a href="/app/m/<%= mod.id %>/export.csv" class="btn"><i class="ti ti-download me-1"></i>CSV</a><% } %>
+      <a href="/app/m/<%= mod.id %>/edit" class="btn"><i class="ti ti-settings me-1"></i>Configurar</a>
+    </div>
+  </div>
+</div></div>

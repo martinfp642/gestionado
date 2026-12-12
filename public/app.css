@@ -1,0 +1,56 @@
+:root { --gst-bar: var(--tblr-primary); --gst-track: var(--tblr-bg-surface-secondary); }
+.brand-mark { display:inline-flex; align-items:center; justify-content:center; width:1.75rem; height:1.75rem; border-radius:.5rem; background:var(--tblr-primary); color:#fff; margin-right:.5rem; font-size:1.1rem; }
+.brand-name { font-weight:700; letter-spacing:-.02em; font-size:1.25rem; color:var(--tblr-body-color); }
+.pre-line { white-space:pre-line; }
+.table-scroll { max-height:32rem; overflow-y:auto; }
+.code-input { letter-spacing:.5em; font-size:1.75rem; }
+.space-y > * + * { margin-top:.6rem; }
+
+/* Selector de turnos */
+.day-pills { gap:.5rem; flex-wrap:nowrap; overflow-x:auto; padding-bottom:.25rem; }
+.day-pills .nav-link { border:1px solid var(--tblr-border-color); text-align:left; white-space:nowrap; padding:.5rem .9rem; display:block; }
+.day-pills .nav-link.active { background:var(--tblr-teal); border-color:var(--tblr-teal); color:#fff; }
+.slot-grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(5.5rem, 1fr)); gap:.5rem; }
+.slot { margin:0; cursor:pointer; position:relative; }
+.slot input { position:absolute; opacity:0; }
+.slot-box { display:flex; flex-direction:column; align-items:center; padding:.5rem .25rem; border:1px solid var(--tblr-border-color); border-radius:var(--tblr-border-radius); background:var(--tblr-bg-surface); transition:border-color .15s, background .15s; }
+.slot-time { font-weight:600; font-size:1rem; }
+.slot-left { font-size:.75rem; color:var(--tblr-secondary); }
+.slot:hover .slot-box { border-color:var(--tblr-teal); }
+.slot input:focus-visible + .slot-box { outline:2px solid var(--tblr-teal); outline-offset:2px; }
+.slot input:checked + .slot-box { background:var(--tblr-teal); border-color:var(--tblr-teal); color:#fff; }
+.slot input:checked + .slot-box .slot-left { color:#fff; }
+.slot-full { cursor:not-allowed; }
+.slot-full .slot-box { background:var(--tblr-bg-surface-secondary); color:var(--tblr-secondary); border-style:dashed; }
+.slot-full .slot-time { text-decoration:line-through; font-weight:400; }
+
+/* Gráficos: un solo tono, marcas finas, valor en texto */
+.hbars { display:flex; flex-direction:column; gap:1rem; }
+.hbar-track { height:.6rem; background:var(--gst-track); border-radius:4px; overflow:hidden; }
+.hbar-fill { height:100%; background:var(--gst-bar); border-radius:0 4px 4px 0; min-width:0; }
+.hbar-muted { background:var(--tblr-secondary); }
+.hbar-row:hover .hbar-fill { filter:brightness(.9); }
+.vbars { display:flex; align-items:flex-end; gap:2px; height:12rem; border-bottom:1px solid var(--tblr-border-color); padding-bottom:1.6rem; position:relative; }
+.vbar { flex:1 1 0; max-width:4rem; height:100%; display:flex; flex-direction:column; align-items:center; position:relative; padding:0 4px; }
+.vbar-col { flex:1; width:100%; display:flex; align-items:flex-end; }
+.vbar-fill { width:100%; background:var(--gst-bar); border-radius:4px 4px 0 0; min-height:2px; }
+.vbar:hover .vbar-fill { filter:brightness(.9); }
+.vbar-value { font-size:.75rem; font-weight:600; }
+.vbar-label { position:absolute; bottom:-1.5rem; font-size:.7rem; color:var(--tblr-secondary); white-space:nowrap; }
+.heat-table { border-collapse:separate; border-spacing:2px; font-size:.75rem; }
+.heat-table th { font-weight:500; color:var(--tblr-secondary); text-align:left; white-space:nowrap; overflow:visible; max-width:1.1rem; }
+.heat-table tbody th { max-width:none; }
+.heat { display:block; width:1.1rem; height:1.5rem; border-radius:3px; }
+.heat-0 { background:var(--gst-track); box-shadow:inset 0 0 0 1px var(--tblr-border-color); }
+.heat-1 { background:#8fc1ee; }
+.heat-2 { background:#0a58a8; }
+.heat-legend { display:flex; align-items:center; gap:.3rem; }
+.heat-legend .heat { width:.9rem; height:.9rem; }
+.receipts { display:grid; grid-template-columns:repeat(auto-fill, minmax(9.5rem, 1fr)); gap:.25rem .75rem; }
+.field-row { border:1px solid var(--tblr-border-color); border-radius:var(--tblr-border-radius); padding:.75rem; margin-bottom:.75rem; background:var(--tblr-bg-surface); }
+@media print { body { background:#fff !important; } }
+.qr-thumb { border:1px solid var(--tblr-border-color); border-radius:var(--tblr-border-radius); background:#fff; display:block; }
+.qr-poster { width:min(22rem, 80%); height:auto; background:#fff; }
+/* Centrado vertical que no recorta el contenido cuando es más alto que la pantalla */
+.page-center { justify-content:flex-start; }
+.page-center > .container { margin-top:auto; margin-bottom:auto; }

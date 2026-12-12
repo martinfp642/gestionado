@@ -1,0 +1,65 @@
+<%- include('../partials/app-top', { title: mod.title }) %>
+<%- include('../partials/mod-header') %>
+<% const c = mod.config, pct = stats.total ? Math.round((stats.voted / stats.total) * 100) : 0, ready = c.question && (c.options || []).length >= 2; %>
+<div class="page-body"><div class="container-xl">
+  <%- include('../partials/share') %>
+  <div class="row row-cards mb-3">
+    <%- include('../partials/stat', { label: 'Habilitados en el padrón', value: stats.total }) %>
+    <%- include('../partials/stat', { label: 'Ya votaron', value: stats.voted, pct }) %>
+    <%- include('../partials/stat', { label: 'Participación', value: pct + ' %' }) %>
+    <%- include('../partials/stat', { label: 'Opciones', value: (c.options || []).length, hint: c.allowBlank ? 'Más voto en blanco' : 'Sin voto en blanco' }) %>
+  </div>
+  <div class="row row-cards">
+    <div class="col-lg-7">
+      <% if (mod.status === 'draft') { %>
+        <div class="card mb-3"><div class="card-header"><h3 class="card-title">Pasos para abrir la votación</h3></div><div class="list-group list-group-flush">
+          <div class="list-group-item d-flex align-items-center"><i class="ti ti-<%= ready ? 'circle-check text-green' : 'circle-dashed text-secondary' %> fs-2 me-3"></i><div class="flex-fill"><div class="fw-medium">1. Pregunta y opciones</div>
+            <div class="text-secondary small"><%= ready ? `${c.question} (${c.options.length} opciones)` : 'Definí la pregunta y al menos dos opciones.' %></div></div><a class="btn btn-sm" href="/app/m/<%= mod.id %>/edit">Configurar</a></div>
+          <div class="list-group-item d-flex align-items-center"><i class="ti ti-<%= stats.total ? 'circle-check text-green' : 'circle-dashed text-secondary' %> fs-2 me-3"></i><div class="flex-fill"><div class="fw-medium">2. Padrón de habilitados</div>
+            <div class="text-secondary small"><%= stats.total ? `${stats.total} correos cargados.` : 'Subí la lista de correos que pueden votar.' %></div></div></div>
+          <div class="list-group-item d-flex align-items-center"><i class="ti ti-<%= canSend ? 'circle-check text-green' : 'circle-dashed text-secondary' %> fs-2 me-3"></i><div class="flex-fill"><div class="fw-medium">3. Envío de códigos por correo</div>
+            <div class="text-secondary small"><%= !cfg.googleMode ? 'Modo de prueba: los códigos llegan a la «Bandeja de prueba».' : canSend ? 'Los códigos se envían desde tu Gmail.' : 'Autorizá a Gestionado a enviar los códigos desde tu Gmail.' %></div></div>
+            <% if (!canSend) { %><a class="btn btn-sm btn-primary" href="/auth/google?gmail=1&back=/app/m/<%= mod.id %>">Conectar Gmail</a><% } %></div>
+          <div class="list-group-item"><form method="post" action="/app/m/<%= mod.id %>/status"><input type="hidden" name="_csrf" value="<%= csrf %>"><input type="hidden" name="status" value="open">
+            <button class="btn btn-purple" <%= ready && stats.total && canSend ? '' : 'disabled' %>><i class="ti ti-player-play me-1"></i>Abrir la votación</button>
+            <span class="text-secondary small ms-2">Al abrir, ya no se pueden cambiar las opciones ni el padrón.</span></form></div>
+        </div></div>
+        <form class="card" method="post" action="/app/m/<%= mod.id %>/padron"><div class="card-header"><h3 class="card-title">Padrón de habilitados</h3></div>
+          <div class="card-body"><input type="hidden" name="_csrf" value="<%= csrf %>">
+            <label class="form-label" for="padron-file">Subí un archivo CSV o de texto</label>
+            <input class="form-control mb-3" type="file" id="padron-file" accept=".csv,.txt,text/csv,text/plain" data-fill="#padron">
+            <label class="form-label" for="padron">…o pegá los correos acá</label>
+            <textarea class="form-control font-monospace" id="padron" name="padron" rows="6" placeholder="ana@ejemplo.com&#10;juan@ejemplo.com" required></textarea>
+            <div class="form-hint">Tomamos todos los correos que encontremos, sin importar las demás columnas. Cargar un padrón nuevo reemplaza el anterior. La lista queda en tu Drive; el servidor solo guarda una huella cifrada de cada correo.</div></div>
+          <div class="card-footer text-end"><button class="btn btn-primary"><i class="ti ti-upload me-1"></i><%= stats.total ? 'Reemplazar padrón' : 'Cargar padrón' %></button></div></form>
+      <% } else if (mod.status === 'open') { %>
+        <div class="card mb-3"><div class="card-status-top bg-green"></div><div class="card-body">
+          <h3 class="card-title"><i class="ti ti-live-photo text-green me-1"></i>Votación en curso</h3>
+          <p class="text-secondary">Los resultados se muestran recién al cierre, para no influir en quienes aún no votaron y para proteger el secreto cuando hay pocos votos.</p>
+          <div class="progress progress-lg mb-1"><div class="progress-bar bg-purple" style="width:<%= pct %>%"></div></div>
+          <div class="text-secondary small">Votaron <%= stats.voted %> de <%= stats.total %></div></div></div>
+        <form class="card" method="post" action="/app/m/<%= mod.id %>/status"><div class="card-body"><input type="hidden" name="_csrf" value="<%= csrf %>"><input type="hidden" name="status" value="closed">
+          <h3 class="card-title">Cerrar la votación</h3>
+          <p class="text-secondary">El cierre es definitivo: se cuentan los votos, se publican los resultados en el enlace y se guardan en tu Drive.</p>
+          <div class="row g-2"><div class="col"><input class="form-control" name="confirm" placeholder="Escribí CERRAR para confirmar" aria-label="Confirmación de cierre" autocomplete="off" required></div>
+            <div class="col-auto"><button class="btn btn-danger"><i class="ti ti-lock me-1"></i>Cerrar y contar</button></div></div></div></form>
+      <% } else { %>
+        <div class="card"><div class="card-header"><h3 class="card-title">Resultados</h3>
+          <% if (resultsUrl) { %><div class="card-actions"><a href="<%= resultsUrl %>" target="_blank" rel="noopener" class="btn btn-sm"><i class="ti ti-brand-google-drive me-1"></i>Hoja de resultados</a></div><% } %></div>
+          <div class="card-body"><h4><%= c.question %></h4><p class="text-secondary">Votos emitidos: <strong><%= results.total %></strong> de <%= stats.total %> habilitados.</p>
+            <%- include('../partials/results', { results }) %></div></div>
+      <% } %>
+    </div>
+    <div class="col-lg-5"><div class="card"><div class="card-header"><h3 class="card-title"><i class="ti ti-shield-lock me-1"></i>Cómo se protege el voto</h3></div><div class="card-body">
+      <ul class="list-unstyled space-y mb-0">
+        <% ['Solo votan los correos del padrón, y cada uno una única vez.',
+            'Cada persona valida su correo con un código de un solo uso que vence en 10 minutos.',
+            'El voto se confirma dos veces antes de emitirse y después no se puede cambiar.',
+            'El padrón registra únicamente «ya votó», sin fecha ni hora. La urna guarda únicamente la opción, sin fecha, sin correo y en orden aleatorio.',
+            'Ni vos ni la plataforma pueden consultar a quién votó cada persona: ese dato no se guarda en ningún lado.',
+            'Cada votante recibe un comprobante para verificar al cierre que su voto fue contado.'].forEach((t) => { %>
+          <li class="d-flex"><i class="ti ti-check text-green me-2 mt-1"></i><span><%= t %></span></li><% }) %>
+      </ul></div></div></div>
+  </div>
+</div></div>
+<%- include('../partials/foot') %>

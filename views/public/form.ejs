@@ -1,0 +1,13 @@
+<%- include('../partials/pub-top', { title: mod.title, wide: true }) %>
+<form class="card card-md" method="post" novalidate>
+  <div class="card-status-top bg-primary"></div>
+  <div class="card-body">
+    <h1 class="h2 mb-1"><%= mod.title %></h1>
+    <% if (mod.description) { %><p class="text-secondary pre-line"><%= mod.description %></p><% } %>
+    <% if (Object.keys(errors).length) { %><div class="alert alert-danger">Revisá los datos marcados en rojo.</div><% } %>
+    <input type="hidden" name="_csrf" value="<%= csrf %>">
+    <% mod.config.fields.forEach((f) => { %><%- include('../partials/field', { f, values, errors }) %><% }) %>
+  </div>
+  <div class="card-footer text-end"><button class="btn btn-primary"><i class="ti ti-send me-1"></i>Enviar</button></div>
+</form>
+<%- include('../partials/pub-foot') %>

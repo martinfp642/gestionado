@@ -1,0 +1,11 @@
+<%# Resultados: barras horizontales, un solo tono; el valor va en texto %>
+<% const top = Math.max(1, ...results.rows.map((x) => x.votes)); %>
+<div class="hbars">
+  <% results.rows.forEach((x) => { %>
+    <div class="hbar-row" data-bs-toggle="tooltip" title="<%= x.option %>: <%= x.votes %> <%= x.votes === 1 ? 'voto' : 'votos' %> (<%= x.pct %> %)">
+      <div class="d-flex justify-content-between mb-1"><span class="<%= x.option === L.BLANK ? 'text-secondary fst-italic' : 'fw-medium' %>"><%= x.option %></span>
+        <span><strong><%= x.votes %></strong> <span class="text-secondary">· <%= x.pct %> %</span></span></div>
+      <div class="hbar-track"><div class="hbar-fill <%= x.option === L.BLANK ? 'hbar-muted' : '' %>" style="width:<%= (x.votes / top) * 100 %>%"></div></div>
+    </div>
+  <% }) %>
+</div>

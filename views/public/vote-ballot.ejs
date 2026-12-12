@@ -1,0 +1,18 @@
+<%- include('../partials/vote-top', { step: 3 }) %>
+<h2 class="h3"><%= mod.config.question %></h2>
+<% if (error) { %><div class="alert alert-danger"><%= error %></div><% } %>
+<form method="post" action="/v/<%= mod.slug %>/revisar">
+  <input type="hidden" name="_csrf" value="<%= csrf %>">
+  <div class="form-selectgroup form-selectgroup-boxes d-flex flex-column">
+    <% options.forEach((o) => { %>
+      <label class="form-selectgroup-item flex-fill">
+        <input type="radio" name="choice" value="<%= o %>" class="form-selectgroup-input" <%= choice === o ? 'checked' : '' %> required>
+        <div class="form-selectgroup-label d-flex align-items-center p-3"><div class="me-3"><span class="form-selectgroup-check"></span></div>
+          <div class="fs-3 <%= o === L.BLANK ? 'text-secondary fst-italic' : 'fw-medium' %>"><%= o %></div></div>
+      </label>
+    <% }) %>
+  </div>
+  <button class="btn btn-purple w-100 mt-3">Continuar</button>
+  <div class="form-hint text-center mt-2">Todavía no se emite el voto: vas a poder revisarlo antes.</div>
+</form>
+<%- include('../partials/vote-foot') %>

@@ -1,0 +1,27 @@
+<%# Un campo del formulario público %>
+<% const v = values[f.id] || '', err = errors[f.id]; %>
+<div class="mb-3">
+  <% if (f.type === 'checkbox') { %>
+    <label class="form-check"><input class="form-check-input <%= err ? 'is-invalid' : '' %>" type="checkbox" name="<%= f.id %>" value="1" <%= v ? 'checked' : '' %> <%= f.required ? 'required' : '' %>>
+      <span class="form-check-label <%= f.required ? 'required' : '' %>"><%= f.label %></span></label>
+  <% } else { %>
+    <label class="form-label <%= f.required ? 'required' : '' %>" for="<%= f.id %>"><%= f.label %></label>
+    <% if (f.type === 'textarea') { %>
+      <textarea class="form-control <%= err ? 'is-invalid' : '' %>" id="<%= f.id %>" name="<%= f.id %>" rows="4" <%= f.required ? 'required' : '' %>><%= v %></textarea>
+    <% } else if (f.type === 'select') { %>
+      <select class="form-select <%= err ? 'is-invalid' : '' %>" id="<%= f.id %>" name="<%= f.id %>" <%= f.required ? 'required' : '' %>>
+        <option value="">Elegí una opción…</option>
+        <% f.options.forEach((o) => { %><option <%= v === o ? 'selected' : '' %>><%= o %></option><% }) %>
+      </select>
+    <% } else if (f.type === 'radio') { %>
+      <% f.options.forEach((o) => { %>
+        <label class="form-check"><input class="form-check-input" type="radio" name="<%= f.id %>" value="<%= o %>" <%= v === o ? 'checked' : '' %> <%= f.required ? 'required' : '' %>><span class="form-check-label"><%= o %></span></label>
+      <% }) %>
+    <% } else { %>
+      <input class="form-control <%= err ? 'is-invalid' : '' %>" id="<%= f.id %>" name="<%= f.id %>" value="<%= v %>" <%= f.required ? 'required' : '' %>
+        type="<%= ({ email: 'email', tel: 'tel', date: 'date', number: 'text' })[f.type] || 'text' %>" <%- f.type === 'number' ? 'inputmode="decimal"' : '' %>
+        autocomplete="<%= ({ email: 'email', tel: 'tel' })[f.type] || 'off' %>">
+    <% } %>
+  <% } %>
+  <% if (err) { %><div class="invalid-feedback d-block"><%= err %></div><% } %>
+</div>

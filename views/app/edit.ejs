@@ -1,0 +1,53 @@
+<%- include('../partials/app-top', { title: 'Configurar ' + mod.title }) %>
+<% const c = mod.config, meta = L.TYPE_META[mod.type]; %>
+<div class="page-header"><div class="container-xl">
+  <div class="page-pretitle"><a href="/app/p/<%= project.id %>" class="text-reset"><%= project.name %></a> / <a href="/app/m/<%= mod.id %>" class="text-reset"><%= mod.title %></a></div>
+  <h2 class="page-title">Configurar <%= meta.label.toLowerCase() %></h2></div></div>
+<div class="page-body"><div class="container-xl"><form method="post" id="edit-form" class="row row-cards">
+  <input type="hidden" name="_csrf" value="<%= csrf %>">
+  <% if (locked) { %><div class="col-12"><div class="alert alert-info mb-0"><i class="ti ti-lock me-1"></i>
+    <%= mod.type === 'votacion' ? 'La votación ya fue abierta: la pregunta y las opciones no se pueden cambiar.' : 'Ya está publicado o tiene respuestas: los campos y horarios quedan fijos para no desordenar la hoja de Drive. Podés cambiar los textos.' %></div></div><% } %>
+  <div class="col-lg-<%= mod.type === 'votacion' ? 12 : 5 %>">
+    <div class="card mb-3"><div class="card-header"><h3 class="card-title">Presentación</h3></div><div class="card-body">
+      <div class="mb-3"><label class="form-label required" for="title">Título</label><input class="form-control" id="title" name="title" value="<%= mod.title %>" maxlength="150" required></div>
+      <div><label class="form-label" for="description">Descripción</label><textarea class="form-control" id="description" name="description" rows="3" maxlength="1000"><%= mod.description %></textarea>
+        <div class="form-hint">Se muestra arriba de la página pública.</div></div></div></div>
+    <% if (mod.type === 'votacion') { %>
+      <div class="card"><div class="card-header"><h3 class="card-title">Boleta</h3></div><div class="card-body"><fieldset <%= locked ? 'disabled' : '' %>>
+        <div class="mb-3"><label class="form-label required" for="question">Pregunta</label><input class="form-control" id="question" name="question" value="<%= c.question %>" maxlength="300" placeholder="Ej.: ¿Quién debe integrar la comisión directiva?"></div>
+        <div class="mb-3"><label class="form-label required" for="options">Opciones (una por línea)</label><textarea class="form-control" id="options" name="options" rows="5" placeholder="Lista A&#10;Lista B"><%= (c.options || []).join('\n') %></textarea></div>
+        <label class="form-check mb-0"><input class="form-check-input" type="checkbox" name="allowBlank" value="1" <%= c.allowBlank ? 'checked' : '' %>><span class="form-check-label">Permitir voto en blanco</span></label>
+      </fieldset></div></div>
+    <% } %>
+    <% if (mod.type === 'turnos') { %>
+      <div class="card mb-3"><div class="card-header"><h3 class="card-title">Días y horarios</h3></div><div class="card-body"><fieldset <%= locked ? 'disabled' : '' %>>
+        <label class="form-label">Días de atención</label>
+        <div data-list><% (c.dates.length ? c.dates : ['']).forEach((d) => { %><div class="input-group mb-2" data-item><input class="form-control" type="date" name="dates" value="<%= d %>" aria-label="Día"><button type="button" class="btn btn-icon" data-remove aria-label="Quitar"><i class="ti ti-x"></i></button></div><% }) %>
+          <button type="button" class="btn btn-sm mb-3" data-add><i class="ti ti-plus me-1"></i>Agregar día</button></div>
+        <label class="form-label">Horarios de atención</label>
+        <div data-list><% (c.ranges.length ? c.ranges : [{ from: '', to: '' }]).forEach((x) => { %><div class="input-group mb-2" data-item><input class="form-control" type="time" name="range_from" value="<%= x.from %>" aria-label="Desde"><span class="input-group-text">a</span><input class="form-control" type="time" name="range_to" value="<%= x.to %>" aria-label="Hasta"><button type="button" class="btn btn-icon" data-remove aria-label="Quitar"><i class="ti ti-x"></i></button></div><% }) %>
+          <button type="button" class="btn btn-sm mb-3" data-add><i class="ti ti-plus me-1"></i>Agregar horario</button></div>
+        <div class="row g-2"><div class="col"><label class="form-label" for="slotMinutes">Duración de cada turno</label><div class="input-group"><input class="form-control" type="number" id="slotMinutes" name="slotMinutes" min="5" max="480" step="5" value="<%= c.slotMinutes %>"><span class="input-group-text">min</span></div></div>
+          <div class="col"><label class="form-label" for="capacity">Cupos por franja</label><input class="form-control" type="number" id="capacity" name="capacity" min="1" max="500" value="<%= c.capacity %>"><div class="form-hint">Personas atendidas a la vez.</div></div></div>
+      </fieldset></div></div>
+      <div class="card"><div class="card-header"><h3 class="card-title">Información para quien reserva</h3></div><div class="card-body">
+        <div class="mb-3"><label class="form-label" for="info">Aviso importante</label><textarea class="form-control" id="info" name="info" rows="4"><%= c.info %></textarea></div>
+        <div class="mb-3"><label class="form-label" for="docs">Qué tienen que llevar (un ítem por línea)</label><textarea class="form-control" id="docs" name="docs" rows="5"><%= (c.docs || []).join('\n') %></textarea></div>
+        <label class="form-label">Archivos para descargar</label>
+        <div data-list><% ((c.links || []).length ? c.links : [{ label: '', url: '' }]).forEach((l) => { %><div class="input-group mb-2" data-item><input class="form-control" name="link_label" value="<%= l.label %>" placeholder="Nombre (ej.: Ficha de salud)" aria-label="Nombre del archivo"><input class="form-control" name="link_url" value="<%= l.url %>" placeholder="https://…" aria-label="Enlace"><button type="button" class="btn btn-icon" data-remove aria-label="Quitar"><i class="ti ti-x"></i></button></div><% }) %>
+          <button type="button" class="btn btn-sm" data-add><i class="ti ti-plus me-1"></i>Agregar archivo</button></div>
+        <div class="form-hint">Pegá el enlace para compartir del archivo (por ejemplo, de Drive).</div></div></div>
+    <% } %>
+  </div>
+  <% if (mod.type !== 'votacion') { %>
+  <div class="col-lg-7"><div class="card"><div class="card-header"><h3 class="card-title">Campos del formulario</h3></div>
+    <div class="card-body">
+      <input type="hidden" name="fields_json" id="fields-json">
+      <div id="fields" data-fields="<%= JSON.stringify(c.fields) %>" data-types="<%= JSON.stringify(fieldTypes) %>" <%= locked ? 'data-locked' : '' %>></div>
+      <% if (!locked) { %><button type="button" class="btn" id="add-field"><i class="ti ti-plus me-1"></i>Agregar campo</button><% } %>
+      <div class="form-hint mt-2">Cada campo es una columna en tu hoja de Drive.</div>
+    </div></div></div>
+  <% } %>
+  <div class="col-12 d-flex justify-content-end gap-2"><a href="/app/m/<%= mod.id %>" class="btn btn-link link-secondary">Cancelar</a><button class="btn btn-primary"><i class="ti ti-device-floppy me-1"></i>Guardar</button></div>
+</form></div></div>
+<%- include('../partials/foot') %>

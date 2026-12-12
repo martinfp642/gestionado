@@ -1,0 +1,34 @@
+<%- include('../partials/app-top', { title: mod.title }) %>
+<%- include('../partials/mod-header') %>
+<div class="page-body"><div class="container-xl">
+  <%- include('../partials/share') %>
+  <% const pct = state.total ? Math.round((state.used / state.total) * 100) : 0; %>
+  <div class="row row-cards mb-3">
+    <%- include('../partials/stat', { label: 'Turnos reservados', value: state.used, hint: `de ${state.total} disponibles`, pct }) %>
+    <%- include('../partials/stat', { label: 'Ocupación', value: pct + ' %' }) %>
+    <%- include('../partials/stat', { label: 'Lugares libres', value: state.total - state.used }) %>
+    <%- include('../partials/stat', { label: 'Organización', value: state.days.length + (state.days.length === 1 ? ' día' : ' días'), hint: `Franjas de ${mod.config.slotMinutes} min · ${state.cap} ${state.cap === 1 ? 'cupo' : 'cupos'} por franja` }) %>
+  </div>
+  <% if (state.total) { %>
+  <div class="row row-cards mb-3">
+    <div class="col-lg-4"><div class="card h-100"><div class="card-header"><h3 class="card-title">Ocupación por día</h3></div><div class="card-body">
+      <div class="hbars">
+        <% state.days.forEach((d) => { %>
+          <div class="hbar-row" data-bs-toggle="tooltip" title="<%= d.label %>: <%= d.used %> reservados, <%= d.total - d.used %> libres">
+            <div class="d-flex justify-content-between mb-1"><span class="fw-medium"><%= d.label %></span><span><strong><%= d.used %></strong><span class="text-secondary"> / <%= d.total %></span></span></div>
+            <div class="hbar-track"><div class="hbar-fill" style="width:<%= d.total ? (d.used / d.total) * 100 : 0 %>%"></div></div></div>
+        <% }) %>
+      </div></div></div></div>
+    <div class="col-lg-8"><div class="card h-100"><div class="card-header"><h3 class="card-title">Mapa de la agenda</h3>
+      <div class="card-actions heat-legend small text-secondary"><span>Libre</span><i class="heat heat-0"></i><i class="heat heat-1"></i><i class="heat heat-2"></i><span>Completo</span></div></div>
+      <div class="card-body"><div class="table-responsive"><table class="heat-table"><thead><tr><th></th>
+        <% state.times.forEach((t) => { %><th><%= t.endsWith(':00') ? t.slice(0, 2) + ' h' : '' %></th><% }) %></tr></thead><tbody>
+        <% state.days.forEach((d) => { %><tr><th class="text-nowrap pe-2"><%= d.short %></th>
+          <% d.slots.forEach((s) => { const lvl = s.used === 0 ? 0 : s.free === 0 ? 2 : 1; %>
+            <td><i class="heat heat-<%= lvl %>" data-bs-toggle="tooltip" title="<%= d.short %> <%= s.time %> · <%= s.used %> de <%= state.cap %> ocupados"></i></td><% }) %></tr><% }) %>
+      </tbody></table></div></div></div></div>
+  </div>
+  <% } %>
+  <%- include('../partials/table', { tableTitle: 'Reservas (ordenadas por día y hora)' }) %>
+</div></div>
+<%- include('../partials/foot') %>

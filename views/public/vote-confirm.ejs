@@ -1,0 +1,21 @@
+<%- include('../partials/vote-top', { step: 4 }) %>
+<div class="text-secondary small text-uppercase fw-bold">Confirmación <%= step %> de 2</div>
+<h2 class="h3"><%= step === 1 ? 'Revisá tu voto' : 'Última confirmación' %></h2>
+<div class="card bg-purple-lt my-3"><div class="card-body text-center">
+  <div class="small text-secondary"><%= mod.config.question %></div>
+  <div class="text-secondary mt-2">Vas a votar por</div>
+  <div class="display-6 fw-bold text-body"><%= choice %></div>
+</div></div>
+<% if (error) { %><div class="alert alert-danger"><%= error %></div><% } %>
+<% if (step === 1) { %>
+  <p>¿Es la opción que querés votar?</p>
+  <form method="post" action="/v/<%= mod.slug %>/confirmar"><input type="hidden" name="_csrf" value="<%= csrf %>">
+    <button class="btn btn-purple w-100">Sí, es correcto</button></form>
+<% } else { %>
+  <form method="post" action="/v/<%= mod.slug %>/emitir"><input type="hidden" name="_csrf" value="<%= csrf %>">
+    <label class="form-check mb-3"><input class="form-check-input" type="checkbox" name="accept" value="1" required>
+      <span class="form-check-label">Confirmo que quiero votar por <strong><%= choice %></strong> y entiendo que, una vez emitido, el voto <strong>no se puede cambiar ni anular</strong>.</span></label>
+    <button class="btn btn-purple w-100"><i class="ti ti-mailbox me-1"></i>Emitir mi voto definitivamente</button></form>
+<% } %>
+<a href="/v/<%= mod.slug %>/boleta" class="btn btn-link w-100 mt-2">No, quiero cambiar mi elección</a>
+<%- include('../partials/vote-foot') %>

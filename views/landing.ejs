@@ -1,0 +1,40 @@
+<%- include('partials/head', { title: 'Gestioná tus proyectos' }) %>
+<body class="bg-body-tertiary">
+<div class="page">
+  <header class="navbar navbar-expand-md"><div class="container-xl"><span class="navbar-brand"><%- include('partials/brand') %></span></div></header>
+  <div class="container-xl py-5">
+    <div class="row align-items-center g-5">
+      <div class="col-lg-6">
+        <h1 class="display-5 fw-bold lh-sm">Formularios, turnos y votaciones.<br><span class="text-primary">Todo guardado en tu Drive.</span></h1>
+        <p class="fs-3 text-secondary mt-3">Creá un proyecto, compartí un enlace y mirá los resultados en un panel claro. Las respuestas quedan en tus propias hojas de Google, dentro de la carpeta «<%= cfg.rootFolderName %>».</p>
+        <% if (error) { %><div class="alert alert-danger">No pudimos iniciar sesión. Probá de nuevo.</div><% } %>
+        <% if (cfg.googleMode) { %>
+          <a href="/auth/google" class="btn btn-primary btn-lg mt-2"><i class="ti ti-brand-google me-2"></i>Ingresar con Google</a>
+          <p class="text-secondary small mt-3">Solo pedimos acceso a los archivos que crea Gestionado. No podemos ver el resto de tu Drive.</p>
+        <% } else { %>
+          <div class="card mt-3"><div class="card-status-top bg-warning"></div><div class="card-body">
+            <h3 class="card-title"><i class="ti ti-flask me-1"></i>Modo local de prueba</h3>
+            <p class="text-secondary">Todavía no hay credenciales de Google configuradas. Podés probar todo: los archivos se guardan en el servidor en lugar de Drive.</p>
+            <form method="post" action="/auth/dev" class="row g-2"><input type="hidden" name="_csrf" value="<%= csrf %>">
+              <div class="col-sm"><input class="form-control" name="name" placeholder="Tu nombre" aria-label="Tu nombre"></div>
+              <div class="col-sm"><input class="form-control" type="email" name="email" placeholder="tu@correo.com" aria-label="Correo"></div>
+              <div class="col-sm-auto"><button class="btn btn-primary w-100">Entrar</button></div></form>
+          </div></div>
+        <% } %>
+      </div>
+      <div class="col-lg-6">
+        <div class="row row-cards">
+          <% [['forms','blue','Formularios','Armá tu formulario campo por campo y recibí las respuestas en una hoja de cálculo.'],
+              ['calendar-time','teal','Agenda de turnos','Días, horarios y cupos por franja. Cada persona elige su turno y nunca se sobrepasa el cupo.'],
+              ['checkbox','purple','Votación anónima','Padrón de habilitados, código de verificación por correo y doble confirmación. El voto no queda ligado a la persona.'],
+              ['brand-google-drive','yellow','Tu Drive, tus datos','Una carpeta por proyecto. Los archivos son tuyos y privados.']].forEach(([icon, color, t, d]) => { %>
+            <div class="col-sm-6"><div class="card h-100"><div class="card-body">
+              <span class="avatar bg-<%= color %>-lt mb-3"><i class="ti ti-<%= icon %> fs-2"></i></span>
+              <h3 class="card-title mb-1"><%= t %></h3><p class="text-secondary mb-0"><%= d %></p></div></div></div>
+          <% }) %>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+</body></html>

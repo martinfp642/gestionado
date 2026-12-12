@@ -1,0 +1,9 @@
+<%- include('../partials/app-top', { title: 'Bandeja de prueba' }) %>
+<div class="page-header"><div class="container-xl"><div class="page-pretitle">Modo local</div><h2 class="page-title">Bandeja de prueba</h2>
+  <div class="text-secondary mt-1">En modo local no se envían correos reales: los códigos de verificación aparecen acá.</div></div></div>
+<div class="page-body"><div class="container-xl"><div class="card"><div class="list-group list-group-flush">
+  <% if (!mails.length) { %><div class="list-group-item text-secondary">Todavía no hay correos.</div><% } %>
+  <% mails.forEach((m) => { %><div class="list-group-item"><div class="d-flex justify-content-between"><strong><%= m.subject %></strong><span class="text-secondary small"><%= m.created_at %></span></div>
+    <div class="text-secondary small">Para: <%= m.to_addr %></div><div class="pre-line mt-2"><%= m.body %></div></div><% }) %>
+</div></div></div></div>
+<%- include('../partials/foot') %>
