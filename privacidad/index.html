@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="es-UY">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#f8f6ef">
+<meta name="description" content="Qué datos usa Gestionado, dónde se guardan y quién puede verlos.">
+<title>Política de privacidad — Gestionado</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%23293d32'/%3E%3Cpath d='M45 19H20V45H45V32H32' fill='none' stroke='%23f8f6ef' stroke-width='5' stroke-linejoin='round'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="../assets/legal.css?v=7">
+</head>
+<body>
+<header class="wrap header"><a class="wordmark" href="../" aria-label="Gestionado, inicio">gestionado.</a><nav aria-label="Navegación"><a href="../privacidad/">Privacidad</a><a href="../condiciones/">Condiciones</a><a href="../app/">Iniciar sesión</a></nav></header>
+<main class="wrap">
+<p class="eyebrow">Legal</p>
+<h1>Política de privacidad</h1>
+<p class="fecha">Vigente desde el 12 de diciembre de 2026.</p>
+<div class="resumen"><p><strong>En pocas palabras:</strong> Gestionado no tiene servidores ni base de datos propios. Todo lo que se carga queda en el Google Drive de la persona u organización que creó la herramienta. Gestionado no vende, no comparte y no usa esos datos para publicidad.</p></div>
+
+<h2>1. Quién es responsable</h2>
+<p>Gestionado es un sitio web publicado en <a href="https://gestionado.com.uy/">gestionado.com.uy</a>. Para consultas sobre privacidad escribí a <a href="mailto:martinfp642@gmail.com">martinfp642@gmail.com</a>.</p>
+<p>En Gestionado hay dos tipos de personas, y sus datos se tratan distinto:</p>
+<ul>
+<li><strong>Organizadores:</strong> quienes inician sesión con Google para crear formularios, agendas de turnos o votaciones.</li>
+<li><strong>Participantes:</strong> quienes reciben un enlace o un código QR y completan un formulario, reservan un turno o votan. No necesitan cuenta ni inicio de sesión.</li>
+</ul>
+
+<h2>2. Organizadores: qué permisos de Google se piden</h2>
+<p>Al iniciar sesión, Gestionado pide un único permiso de Google Drive: ver y administrar <strong>solo los archivos y carpetas que Gestionado mismo crea</strong> (permiso <code>drive.file</code>). No puede ver ni modificar el resto de tu Drive, tu correo, tus contactos ni tu calendario.</p>
+<p>Con ese permiso el sitio:</p>
+<ul>
+<li>crea la carpeta «Gestionado Archivos» en tu Drive y una subcarpeta por proyecto;</li>
+<li>crea y actualiza las hojas de cálculo donde se guardan las respuestas, los turnos, los padrones y los resultados;</li>
+<li>lee esas mismas hojas para mostrarte el panel y los gráficos.</li>
+</ul>
+<p>La conexión con Google ocurre directamente entre tu navegador y Google. La clave de acceso temporal vive en la memoria de tu navegador mientras usás el panel y no se envía a ningún servidor de Gestionado, porque no existe. En tu navegador solo se guarda una marca que recuerda que ya te conectaste, para no pedírtelo cada vez.</p>
+<p>El uso que Gestionado hace de la información recibida de las API de Google cumple con la <a href="https://developers.google.com/terms/api-services-user-data-policy">Política de Datos de Usuario de los Servicios de API de Google</a>, incluidos los requisitos de uso limitado. Esa información no se transfiere a terceros, no se usa para publicidad ni para entrenar modelos de inteligencia artificial, y ninguna persona de Gestionado la lee.</p>
+
+<h2>3. El conector del organizador</h2>
+<p>Para que los participantes puedan responder sin cuenta de Google, cada organizador instala en su propia cuenta un pequeño programa de Google Apps Script, llamado conector. El conector funciona con la cuenta del organizador y es el que escribe las respuestas en sus hojas y envía los códigos de verificación de las votaciones desde su correo. Su código es público y puede revisarse en el <a href="https://github.com/martinfp642/gestionado">repositorio del proyecto</a>.</p>
+
+<h2>4. Participantes: qué pasa con lo que completás</h2>
+<ul>
+<li>Lo que escribís en un formulario o al reservar un turno se envía al conector del organizador y se guarda en una hoja de cálculo de <strong>su</strong> Google Drive. Gestionado no recibe ni conserva copia.</li>
+<li>El responsable de esos datos es el organizador que te envió el enlace: decide qué pregunta, para qué lo usa y por cuánto tiempo lo conserva. Para consultar, corregir o pedir que se eliminen tus datos, dirigite a esa persona u organización.</li>
+<li>No se piden cuentas ni contraseñas, y el sitio no usa cookies de seguimiento, publicidad ni herramientas de analítica.</li>
+</ul>
+
+<h2>5. Votaciones</h2>
+<ul>
+<li>Para votar se pide tu correo electrónico y se verifica contra el padrón que cargó el organizador, mediante un código que llega a ese correo.</li>
+<li>Para impedir votos repetidos, el sistema registra que un correo ya votó guardando solo una huella codificada de ese correo, y por separado suma el voto al total de la opción elegida. No se guarda una papeleta por persona, ni la hora del voto, ni ningún dato que relacione tu correo con tu elección.</li>
+<li>Los resultados se muestran únicamente como totales, una vez cerrada la votación.</li>
+<li>El conector funciona en la cuenta del organizador. Gestionado está diseñado para que el voto sea secreto, pero la integridad de cada votación depende de que el organizador use el conector tal como se publica.</li>
+</ul>
+
+<h2>6. Servicios de terceros que intervienen</h2>
+<ul>
+<li><strong>Google</strong> (Drive, Hojas de cálculo, Apps Script, inicio de sesión y envío de correos): guarda y procesa los datos en la cuenta del organizador, según la <a href="https://policies.google.com/privacy">política de privacidad de Google</a>.</li>
+<li><strong>GitHub Pages</strong>: aloja los archivos del sitio. Como cualquier servidor web, puede registrar datos técnicos de la visita, como la dirección IP, según la <a href="https://docs.github.com/es/site-policy/privacy-policies/github-general-privacy-statement">declaración de privacidad de GitHub</a>.</li>
+</ul>
+
+<h2>7. Conservación y eliminación</h2>
+<p>Los datos permanecen en el Drive del organizador hasta que él los borre. Desde el panel puede eliminar una herramienta o un proyecto completo, que pasan a la papelera de su Drive. Para quitarle el acceso a Gestionado, el organizador puede hacerlo en cualquier momento desde <a href="https://myaccount.google.com/connections">los permisos de su cuenta de Google</a>; los archivos ya creados siguen siendo suyos.</p>
+
+<h2>8. Tus derechos</h2>
+<p>De acuerdo con la Ley N.º 18.331 de Protección de Datos Personales de Uruguay, tenés derecho a acceder a tus datos, rectificarlos, actualizarlos y pedir su supresión. Si sos participante, ejercelos ante el organizador que recogió tus datos. Si sos organizador, tus datos están en tu propio Drive y bajo tu control. También podés consultar a la <a href="https://www.gub.uy/unidad-reguladora-control-datos-personales/">Unidad Reguladora y de Control de Datos Personales</a>.</p>
+
+<h2>9. Cambios en esta política</h2>
+<p>Si esta política cambia, la nueva versión se publicará en esta misma página con su fecha de vigencia.</p>
+</main>
+<footer class="wrap footer"><span>Gestionado · gestionado.com.uy</span><span><a href="../privacidad/">Política de privacidad</a> · <a href="../condiciones/">Condiciones del servicio</a></span></footer>
+</body>
+</html>
