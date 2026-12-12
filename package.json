@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "description": "Plataforma de formularios, turnos y votaciones con almacenamiento en Google Drive",
   "scripts": {
-    "test": "node --test test/",
+    "test": "node --test",
     "start": "node src/server.js"
   },
   "repository": {
