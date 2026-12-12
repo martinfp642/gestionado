@@ -55,7 +55,7 @@ function createFake() {
       const q = u.searchParams.get('q') || '';
       const parent = (q.match(/'([^']+)' in parents/) || [])[1], name = (q.match(/name\s*=\s*'((?:[^'\\]|\\.)*)'/) || [])[1];
       const mime = (q.match(/mimeType\s*=\s*'([^']+)'/) || [])[1], gst = (q.match(/key='gst' and value='([^']+)'/) || [])[1];
-      return { files: [...files.values()].filter((f) => (!parent || (f.parents || []).includes(parent)) && (name == null || f.name === name.replace(/\\(.)/g, '$1'))
+      return { files: [...files.values()].filter((f) => !f.trashed && (!parent || (f.parents || []).includes(parent)) && (name == null || f.name === name.replace(/\\(.)/g, '$1'))
         && (!mime || f.mimeType === mime) && (!gst || (f.appProperties || {}).gst === gst)).map(pub) };
     }
     if (p === '/drive/v3/files' && method === 'POST') {
@@ -66,7 +66,7 @@ function createFake() {
     }
     if ((m = p.match(/^\/drive\/v3\/files\/([^/]+)$/))) {
       const f = files.get(m[1]); if (!f) return { error: { code: 404, message: 'No encontrado' } };
-      if (method === 'PATCH') { if (body.name) f.name = body.name; if (body.description != null) f.description = body.description; Object.assign(f.appProperties, body.appProperties || {}); }
+      if (method === 'PATCH') { if (body.trashed) { const trash = (x) => { x.trashed = true; [...files.values()].filter((c) => (c.parents || []).includes(x.id)).forEach(trash); }; trash(f); } if (body.name) f.name = body.name; if (body.description != null) f.description = body.description; Object.assign(f.appProperties, body.appProperties || {}); }
       return pub(f);
     }
     if ((m = p.match(/^\/v4\/spreadsheets\/([^/:]+):batchUpdate$/))) {

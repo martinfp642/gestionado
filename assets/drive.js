@@ -96,6 +96,9 @@
     async createProject(name, description) {
       return api(`${DRIVE}/files?fields=id`, { method: 'POST', body: { name, description, mimeType: FOLDER, parents: [(await D.root()).id], appProperties: { gst: 'p' } } });
     },
+    updateProject: (id, name, description) => api(`${DRIVE}/files/${id}?fields=id`, { method: 'PATCH', body: { name, description } }),
+    // Eliminar = enviar a la papelera de Drive (se puede recuperar desde ahí durante 30 días).
+    trash: (id) => api(`${DRIVE}/files/${id}?fields=id`, { method: 'PATCH', body: { trashed: true } }),
     modules: (projectId) => list(`${projectId ? `'${q(projectId)}' in parents and ` : ''}mimeType='${SHEET}' and appProperties has { key='gst' and value='m' }`, 'id,name,parents,appProperties'),
     readSheet: (id, name) => api(`${SHEETS}/${id}/values/${range(name, 'A:ZZ')}`).then((j) => j.values || []),
     async writeSheet(id, name, rows) {

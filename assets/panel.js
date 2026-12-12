@@ -39,6 +39,23 @@
         ['Teléfono de contacto', 'tel', true], ['Correo electrónico', 'email', false]].map(([label, type, required], i) => ({ id: 'c' + (i + 1), label, type, required, options: [] })),
     },
   };
+  const closeModals = () => { $$('.modal-backdrop').forEach((b) => b.remove()); document.body.classList.remove('modal-open'); document.body.style.cssText = ''; };
+  // Eliminación con doble verificación: marcar la casilla Y escribir el nombre exacto.
+  const deleteModal = (id, what, name, consequences) => `<div class="modal modal-blur fade" id="${id}" tabindex="-1"><div class="modal-dialog modal-dialog-centered"><form class="modal-content" data-delete="${e(name)}">
+    <div class="modal-status bg-danger"></div><div class="modal-header"><h5 class="modal-title">Eliminar ${what}</h5><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button></div>
+    <div class="modal-body"><p>Vas a eliminar <strong>${e(name)}</strong>.</p><ul>${consequences.map((c) => `<li>${c}</li>`).join('')}</ul>
+      <label class="form-check mb-3"><input class="form-check-input" type="checkbox" data-ack><span class="form-check-label"><strong>Paso 1.</strong> Entiendo lo que va a pasar y quiero eliminarlo.</span></label>
+      <label class="form-label"><strong>Paso 2.</strong> Para confirmar, escribí el nombre exacto: <span class="font-monospace">${e(name)}</span></label>
+      <input class="form-control" data-typed autocomplete="off" aria-label="Nombre para confirmar"></div>
+    <div class="modal-footer"><button type="button" class="btn btn-link link-secondary me-auto" data-bs-dismiss="modal">Cancelar</button><button class="btn btn-danger" disabled><i class="ti ti-trash me-1"></i>Eliminar</button></div></form></div></div>`;
+  function bindDelete(onDelete) {
+    $$('form[data-delete]').forEach((form) => {
+      const ack = $('[data-ack]', form), typed = $('[data-typed]', form), btn = $('.btn-danger', form);
+      const check = () => { btn.disabled = !(ack.checked && typed.value.trim() === form.dataset.delete.trim()); };
+      ack.onchange = check; typed.oninput = check;
+      form.onsubmit = async (ev) => { ev.preventDefault(); if (btn.disabled) return; busy(btn, true); await onDelete(); closeModals(); };
+    });
+  }
   const dep = async () => (await D.root()).settings.dep || null;
   const typeIcon = (type) => `<span class="avatar bg-primary-lt"><i class="ti ti-${G.TYPE_META[type].icon}"></i></span>`;
   const badge = (status) => `<span class="badge bg-${G.STATUS[status].color}-lt">${G.STATUS[status].label}</span>`;
@@ -100,7 +117,7 @@
     $('#project-form').onsubmit = async (ev) => {
       ev.preventDefault(); busy(ev.submitter, true);
       const fd = new FormData(ev.target), p = await D.createProject(String(fd.get('name')).trim(), String(fd.get('description')).trim());
-      $$('.modal-backdrop').forEach((b) => b.remove()); document.body.classList.remove('modal-open'); document.body.style.cssText = '';
+      closeModals();
       go('#/p/' + p.id);
     };
   }
@@ -109,7 +126,10 @@
   async function viewProject(id) {
     const [project, modules] = await Promise.all([D.project(id), D.modules(id)]);
     view.innerHTML = page(header('<a href="#/" class="text-reset">Proyectos</a>', e(project.name),
-      `<a href="${D.folderUrl(id)}" target="_blank" rel="noopener" class="btn"><i class="ti ti-brand-google-drive me-1"></i>Carpeta en Drive</a>`), `
+      `<a href="${D.folderUrl(id)}" target="_blank" rel="noopener" class="btn"><i class="ti ti-brand-google-drive me-1"></i>Carpeta en Drive</a>
+       <button class="btn" data-bs-toggle="modal" data-bs-target="#edit-project"><i class="ti ti-pencil me-1"></i>Editar</button>
+       <button class="btn btn-outline-danger" data-bs-toggle="modal" data-bs-target="#delete-project"><i class="ti ti-trash me-1"></i>Eliminar</button>`), `
+      ${project.description ? `<p class="text-secondary">${e(project.description)}</p>` : ''}
       <h3 class="mb-3">Agregar una herramienta</h3><div class="row row-cards mb-4">
       ${Object.entries(G.TYPE_META).map(([type, meta]) => `<div class="col-sm-6 col-lg-3"><form class="card h-100" data-new="${type}"><div class="card-body d-flex flex-column">
         <div class="d-flex align-items-center mb-3"><span class="avatar bg-primary-lt me-2"><i class="ti ti-${meta.icon} fs-2"></i></span><span class="fw-bold">${meta.label}</span></div>
@@ -123,7 +143,27 @@
       ${modules.length ? `<div class="table-responsive"><table class="table table-vcenter card-table"><thead><tr><th>Herramienta</th><th>Estado</th><th class="w-1"></th></tr></thead><tbody>
         ${modules.map((m) => `<tr><td><a href="#/m/${m.id}" class="d-flex align-items-center text-reset">${typeIcon(m.appProperties.type)}<span class="ms-3"><span class="fw-medium d-block">${e(m.name)}</span>
           <span class="text-secondary small">${G.TYPE_META[m.appProperties.type].label}</span></span></a></td><td>${badge(m.appProperties.status)}</td><td><a href="#/m/${m.id}" class="btn btn-sm">Abrir</a></td></tr>`).join('')}</tbody></table></div>`
-      : '<div class="empty"><p class="empty-title">Este proyecto todavía está vacío</p><p class="empty-subtitle text-secondary">Creá un formulario, una agenda o una votación con las opciones de arriba.</p></div>'}</div>`);
+      : '<div class="empty"><p class="empty-title">Este proyecto todavía está vacío</p><p class="empty-subtitle text-secondary">Creá un formulario, una agenda o una votación con las opciones de arriba.</p></div>'}</div>
+      <div class="modal modal-blur fade" id="edit-project" tabindex="-1"><div class="modal-dialog modal-dialog-centered"><form class="modal-content" id="edit-project-form">
+        <div class="modal-header"><h5 class="modal-title">Editar proyecto</h5><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button></div>
+        <div class="modal-body"><div class="mb-3"><label class="form-label required" for="ename">Nombre</label><input class="form-control" id="ename" name="name" maxlength="100" value="${e(project.name)}" required>
+          <div class="form-hint">También cambia el nombre de la carpeta en tu Drive.</div></div>
+          <div><label class="form-label" for="edesc">Descripción</label><input class="form-control" id="edesc" name="description" maxlength="500" value="${e(project.description || '')}"></div></div>
+        <div class="modal-footer"><button type="button" class="btn btn-link link-secondary me-auto" data-bs-dismiss="modal">Cancelar</button><button class="btn btn-primary">Guardar</button></div></form></div></div>
+      ${deleteModal('delete-project', 'proyecto', project.name, [`Se cierran y eliminan sus <strong>${modules.length}</strong> herramientas: los enlaces y códigos QR dejan de funcionar.`,
+        'La carpeta del proyecto, con todas sus respuestas, va a la <strong>papelera de tu Google Drive</strong>, de donde se puede recuperar durante 30 días.'])}`);
+    $('#edit-project-form').onsubmit = async (ev) => {
+      ev.preventDefault(); busy(ev.submitter, true);
+      const fd = new FormData(ev.target);
+      await D.updateProject(id, String(fd.get('name')).trim() || project.name, String(fd.get('description')).trim());
+      closeModals(); setFlash('success', 'Proyecto actualizado.'); route();
+    };
+    bindDelete(async () => {
+      // Primero se cierran las herramientas publicadas: una hoja en la papelera seguiría recibiendo respuestas.
+      for (const mod of modules.filter((x) => x.appProperties.status === 'open')) { const full = await D.module(mod.id); await D.saveMeta(mod.id, { ...full.meta, status: 'closed' }); }
+      await D.trash(id);
+      setFlash('success', `Proyecto «${project.name}» eliminado. Podés recuperarlo desde la papelera de Google Drive durante 30 días.`); go('#/');
+    });
     $$('form[data-new]').forEach((form) => { form.onsubmit = async (ev) => {
       ev.preventDefault(); busy(ev.submitter, true);
       const kind = form.dataset.new;
@@ -307,7 +347,16 @@
         <div><label class="form-label" for="description">Descripción</label><textarea class="form-control" id="description" name="description" rows="3" maxlength="1000">${e(m.meta.description)}</textarea><div class="form-hint">Se muestra arriba de la página pública.</div></div></div></div>${ballot}${turnos}</div>
       ${type === 'votacion' ? '' : `<div class="col-lg-7"><div class="card"><div class="card-header"><h3 class="card-title">Campos del formulario</h3></div><div class="card-body"><div id="fields"></div>
         ${locked ? '' : '<button type="button" class="btn" id="add-field"><i class="ti ti-plus me-1"></i>Agregar campo</button>'}<div class="form-hint mt-2">Cada campo es una columna en tu hoja de Drive.</div></div></div></div>`}
-      <div class="col-12 d-flex justify-content-end gap-2"><a href="#/m/${id}" class="btn btn-link link-secondary">Cancelar</a><button class="btn btn-primary"><i class="ti ti-device-floppy me-1"></i>Guardar</button></div></form>`);
+      <div class="col-12 d-flex justify-content-end gap-2"><a href="#/m/${id}" class="btn btn-link link-secondary">Cancelar</a><button class="btn btn-primary"><i class="ti ti-device-floppy me-1"></i>Guardar</button></div></form>
+      <div class="card mt-4"><div class="card-status-start bg-danger"></div><div class="card-body d-flex align-items-center"><div class="flex-fill"><h3 class="card-title mb-1">Eliminar esta herramienta</h3>
+        <div class="text-secondary">Deja de funcionar su enlace y su hoja va a la papelera de tu Drive.</div></div><button class="btn btn-outline-danger ms-3" data-bs-toggle="modal" data-bs-target="#delete-module"><i class="ti ti-trash me-1"></i>Eliminar</button></div></div>
+      ${deleteModal('delete-module', G.TYPE_META[type].label.toLowerCase(), m.meta.title, ['El enlace y el código QR <strong>dejan de funcionar</strong>.',
+        'La hoja con sus respuestas va a la <strong>papelera de tu Google Drive</strong>, de donde se puede recuperar durante 30 días.'])}`);
+    bindDelete(async () => {
+      if (m.meta.status === 'open') await D.saveMeta(id, { ...m.meta, status: 'closed' });
+      await D.trash(id);
+      setFlash('success', `«${m.meta.title}» fue eliminado. Podés recuperarlo desde la papelera de Google Drive durante 30 días.`); go('#/p/' + m.project.id);
+    });
 
     // Listas repetibles (días, horarios, archivos)
     $$('[data-list]').forEach((list) => { list.onclick = (ev) => {
