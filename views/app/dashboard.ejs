@@ -8,7 +8,7 @@
 </div></div></div>
 <div class="page-body"><div class="container-xl">
   <div class="row row-cards mb-3">
-    <% [['folders','blue','Proyectos',projects.length],['apps','teal','Herramientas creadas',stats.modules],['world','green','Publicadas ahora',stats.open],['inbox','purple','Respuestas recibidas',stats.responses]].forEach(([icon,color,label,n]) => { %>
+    <% [['folders','primary','Proyectos',projects.length],['apps','primary','Herramientas creadas',stats.modules],['world','primary','Publicadas ahora',stats.open],['inbox','primary','Respuestas recibidas',stats.responses]].forEach(([icon,color,label,n]) => { %>
       <div class="col-sm-6 col-lg-3"><div class="card card-sm"><div class="card-body"><div class="row align-items-center">
         <div class="col-auto"><span class="avatar bg-<%= color %>-lt"><i class="ti ti-<%= icon %> fs-2"></i></span></div>
         <div class="col"><div class="h1 mb-0"><%= n %></div><div class="text-secondary"><%= label %></div></div></div></div></div></div>
@@ -26,7 +26,7 @@
       <div class="row row-cards">
         <% projects.forEach((p) => { %>
           <div class="col-sm-6"><a class="card card-link h-100" href="/app/p/<%= p.id %>"><div class="card-body">
-            <div class="d-flex align-items-center mb-2"><span class="avatar bg-blue-lt me-3"><i class="ti ti-folder fs-2"></i></span>
+            <div class="d-flex align-items-center mb-2"><span class="avatar bg-primary-lt me-3"><i class="ti ti-folder fs-2"></i></span>
               <div class="text-truncate"><div class="fw-bold text-truncate"><%= p.name %></div><div class="text-secondary small text-truncate"><%= p.description || 'Sin descripción' %></div></div></div>
             <div class="text-secondary small"><i class="ti ti-apps me-1"></i><%= p.modules %> herramientas <span class="mx-1">·</span> <i class="ti ti-inbox me-1"></i><%= p.responses %> respuestas</div>
           </div></a></div>

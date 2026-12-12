@@ -11,6 +11,14 @@
     return el;
   };
 
+  // Menú de la portada
+  const menu = $('.menu'), nav = $('#nav');
+  if (menu && nav) {
+    const set = (open) => { menu.setAttribute('aria-expanded', String(open)); nav.classList.toggle('open', open); };
+    menu.addEventListener('click', () => set(menu.getAttribute('aria-expanded') !== 'true'));
+    $$('a', nav).forEach((a) => a.addEventListener('click', () => set(false)));
+  }
+
   // Copiar enlace
   $$('[data-copy]').forEach((btn) => btn.addEventListener('click', async () => {
     const input = $(btn.dataset.copy);

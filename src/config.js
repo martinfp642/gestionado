@@ -19,6 +19,7 @@ const cfg = {
   rootFolderName: 'Gestionado Archivos',
 };
 cfg.googleMode = Boolean(cfg.googleClientId && cfg.googleClientSecret);
+cfg.devLogin = !cfg.googleMode && process.env.DEV_LOGIN === '1';
 if (cfg.googleMode && cfg.secret.length < 32) {
   throw new Error('SECRET debe tener al menos 32 caracteres cuando se usa Google.');
 }

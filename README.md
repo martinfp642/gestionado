@@ -8,10 +8,10 @@ Interfaz basada en [Tabler](https://github.com/tabler/tabler).
 
 ```bash
 npm install
-npm start
+DEV_LOGIN=1 npm start
 ```
 
-Sin credenciales de Google arranca en **modo local de prueba**: se entra con un nombre cualquiera, los "archivos de Drive"
+El único ingreso es con Google. Para probar sin credenciales, `DEV_LOGIN=1` habilita un usuario de demostración: los "archivos de Drive"
 se guardan en `data/drive/` y los correos (códigos de votación) aparecen en la «Bandeja de prueba» del panel.
 
 ## Conectar con Google

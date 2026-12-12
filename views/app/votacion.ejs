@@ -21,7 +21,7 @@
             <div class="text-secondary small"><%= !cfg.googleMode ? 'Modo de prueba: los códigos llegan a la «Bandeja de prueba».' : canSend ? 'Los códigos se envían desde tu Gmail.' : 'Autorizá a Gestionado a enviar los códigos desde tu Gmail.' %></div></div>
             <% if (!canSend) { %><a class="btn btn-sm btn-primary" href="/auth/google?gmail=1&back=/app/m/<%= mod.id %>">Conectar Gmail</a><% } %></div>
           <div class="list-group-item"><form method="post" action="/app/m/<%= mod.id %>/status"><input type="hidden" name="_csrf" value="<%= csrf %>"><input type="hidden" name="status" value="open">
-            <button class="btn btn-purple" <%= ready && stats.total && canSend ? '' : 'disabled' %>><i class="ti ti-player-play me-1"></i>Abrir la votación</button>
+            <button class="btn btn-primary" <%= ready && stats.total && canSend ? '' : 'disabled' %>><i class="ti ti-player-play me-1"></i>Abrir la votación</button>
             <span class="text-secondary small ms-2">Al abrir, ya no se pueden cambiar las opciones ni el padrón.</span></form></div>
         </div></div>
         <form class="card" method="post" action="/app/m/<%= mod.id %>/padron"><div class="card-header"><h3 class="card-title">Padrón de habilitados</h3></div>
@@ -36,7 +36,7 @@
         <div class="card mb-3"><div class="card-status-top bg-green"></div><div class="card-body">
           <h3 class="card-title"><i class="ti ti-live-photo text-green me-1"></i>Votación en curso</h3>
           <p class="text-secondary">Los resultados se muestran recién al cierre, para no influir en quienes aún no votaron y para proteger el secreto cuando hay pocos votos.</p>
-          <div class="progress progress-lg mb-1"><div class="progress-bar bg-purple" style="width:<%= pct %>%"></div></div>
+          <div class="progress progress-lg mb-1"><div class="progress-bar bg-primary" style="width:<%= pct %>%"></div></div>
           <div class="text-secondary small">Votaron <%= stats.voted %> de <%= stats.total %></div></div></div>
         <form class="card" method="post" action="/app/m/<%= mod.id %>/status"><div class="card-body"><input type="hidden" name="_csrf" value="<%= csrf %>"><input type="hidden" name="status" value="closed">
           <h3 class="card-title">Cerrar la votación</h3>

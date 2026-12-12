@@ -5,7 +5,6 @@ const google = require('../google');
 const store = require('../store');
 const { randomId, safeEqual } = require('../crypto');
 const { csrf } = require('../session');
-const { str } = require('../lib');
 const r = express.Router();
 
 async function finishLogin(req, res, userId) {
@@ -19,8 +18,16 @@ async function finishLogin(req, res, userId) {
   res.redirect(back && back.startsWith('/app') ? back : '/app');
 }
 
-r.get('/auth/google', (req, res) => {
-  if (!cfg.googleMode) return res.redirect('/');
+r.get('/auth/google', async (req, res, next) => {
+  if (!cfg.googleMode) {
+    // Sin credenciales de Google no hay ingreso, salvo el usuario de demostración con DEV_LOGIN=1.
+    if (!cfg.devLogin) return res.redirect('/?error=config');
+    try {
+      let u = db.get('SELECT id FROM users WHERE google_sub = ?', 'dev:demo');
+      if (!u) u = { id: Number(db.run('INSERT INTO users (google_sub, email, name) VALUES (?,?,?)', 'dev:demo', 'demo@gestionado.local', 'Usuario de prueba').lastInsertRowid) };
+      return await finishLogin(req, res, u.id);
+    } catch (e) { return next(e); }
+  }
   req.session.oauth = randomId(18);
   if (req.query.back) req.session.back = String(req.query.back);
   res.redirect(google.authUrl(req.session.oauth, { gmail: req.query.gmail === '1' }));
@@ -35,16 +42,6 @@ r.get('/auth/google/callback', async (req, res, next) => {
     if (u) db.run('UPDATE users SET email = ?, name = ?, picture = ? WHERE id = ?', info.email, info.name || info.email, info.picture || '', u.id);
     else u = { id: Number(db.run('INSERT INTO users (google_sub, email, name, picture) VALUES (?,?,?,?)', info.sub, info.email, info.name || info.email, info.picture || '').lastInsertRowid) };
     google.saveTokens(u.id, tokens);
-    await finishLogin(req, res, u.id);
-  } catch (e) { next(e); }
-});
-// Ingreso de prueba: solo existe cuando no hay credenciales de Google configuradas.
-r.post('/auth/dev', csrf, async (req, res, next) => {
-  try {
-    if (cfg.googleMode) return res.status(404).end();
-    const email = str(req.body.email, 200).toLowerCase() || 'demo@gestionado.local';
-    let u = db.get('SELECT id FROM users WHERE google_sub = ?', 'dev:' + email);
-    if (!u) u = { id: Number(db.run('INSERT INTO users (google_sub, email, name) VALUES (?,?,?)', 'dev:' + email, email, str(req.body.name, 100) || 'Usuario de prueba').lastInsertRowid) };
     await finishLogin(req, res, u.id);
   } catch (e) { next(e); }
 });

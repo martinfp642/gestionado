@@ -11,7 +11,7 @@
         <div class="nav-item dropdown">
           <a href="#" class="nav-link d-flex lh-1 p-0" data-bs-toggle="dropdown" aria-label="Menú de usuario">
             <% if (user.picture) { %><span class="avatar avatar-sm" style="background-image:url(<%= user.picture %>)"></span>
-            <% } else { %><span class="avatar avatar-sm bg-blue-lt"><%= (user.name || '?').charAt(0).toUpperCase() %></span><% } %>
+            <% } else { %><span class="avatar avatar-sm bg-primary-lt"><%= (user.name || '?').charAt(0).toUpperCase() %></span><% } %>
             <div class="d-none d-md-block ps-2"><div><%= user.name %></div><div class="mt-1 small text-secondary"><%= user.email %></div></div>
           </a>
           <div class="dropdown-menu dropdown-menu-end">

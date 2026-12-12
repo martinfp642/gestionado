@@ -1,14 +1,14 @@
 <%- include('../partials/pub-top', { title: mod.title, wide: true }) %>
 <% const c = mod.config, chosen = values.slot || ''; %>
 <form class="card card-md" method="post" novalidate>
-  <div class="card-status-top bg-teal"></div>
+  <div class="card-status-top bg-primary"></div>
   <div class="card-body">
     <h1 class="h2 mb-1"><%= mod.title %></h1>
     <% if (mod.description) { %><p class="text-secondary pre-line"><%= mod.description %></p><% } %>
     <% if (c.info) { %><div class="alert alert-info"><div class="d-flex"><i class="ti ti-info-circle fs-2 me-2"></i><div class="pre-line"><%= c.info %></div></div></div><% } %>
     <input type="hidden" name="_csrf" value="<%= csrf %>">
 
-    <h3 class="mt-4"><span class="badge bg-teal text-teal-fg me-2">1</span>Elegí día y horario</h3>
+    <h3 class="mt-4"><span class="badge bg-primary text-primary-fg me-2">1</span>Elegí día y horario</h3>
     <% if (slotError) { %><div class="alert alert-danger"><%= slotError %></div><% } %>
     <% if (state.used >= state.total) { %><div class="alert alert-warning">No quedan turnos disponibles.</div><% } %>
     <% const activeDay = (state.days.find((d) => chosen.startsWith(d.date)) || state.days.find((d) => d.used < d.total) || state.days[0] || {}).date; %>
@@ -34,7 +34,7 @@
       <% }) %>
     </div>
 
-    <h3 class="mt-4"><span class="badge bg-teal text-teal-fg me-2">2</span>Tus datos</h3>
+    <h3 class="mt-4"><span class="badge bg-primary text-primary-fg me-2">2</span>Tus datos</h3>
     <% if (Object.keys(errors).length) { %><div class="alert alert-danger">Revisá los datos marcados en rojo.</div><% } %>
     <% c.fields.forEach((f) => { %><%- include('../partials/field', { f, values, errors }) %><% }) %>
 
@@ -46,6 +46,6 @@
       <div class="btn-list mt-3"><% c.links.forEach((l) => { %><a class="btn btn-outline-secondary" href="<%= l.url %>" target="_blank" rel="noopener"><i class="ti ti-download me-1"></i><%= l.label %></a><% }) %></div>
     <% } %>
   </div>
-  <div class="card-footer text-end"><button class="btn btn-teal"><i class="ti ti-calendar-check me-1"></i>Reservar turno</button></div>
+  <div class="card-footer text-end"><button class="btn btn-primary"><i class="ti ti-calendar-check me-1"></i>Reservar turno</button></div>
 </form>
 <%- include('../partials/pub-foot') %>

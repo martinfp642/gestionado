@@ -8,9 +8,9 @@ const FIELD_TYPES = {
   number: 'Número', date: 'Fecha', select: 'Lista desplegable', radio: 'Opción única', checkbox: 'Casilla de aceptación',
 };
 const TYPE_META = {
-  form: { label: 'Formulario', icon: 'forms', color: 'blue', path: 'f' },
-  turnos: { label: 'Agenda de turnos', icon: 'calendar-time', color: 'teal', path: 't' },
-  votacion: { label: 'Votación', icon: 'checkbox', color: 'purple', path: 'v' },
+  form: { label: 'Formulario', icon: 'forms', color: 'primary', path: 'f' },
+  turnos: { label: 'Agenda de turnos', icon: 'calendar-time', color: 'primary', path: 't' },
+  votacion: { label: 'Votación', icon: 'checkbox', color: 'primary', path: 'v' },
 };
 const STATUS = {
   draft: { label: 'Borrador', color: 'secondary' }, open: { label: 'Abierto', color: 'green' }, closed: { label: 'Cerrado', color: 'red' },
