@@ -102,12 +102,6 @@
       await api(`${SHEETS}/${id}/values/${range(name, 'A:ZZ')}:clear`, { method: 'POST', body: {} });
       if (rows.length) await api(`${SHEETS}/${id}/values/${range(name, 'A1')}?valueInputOption=RAW`, { method: 'PUT', body: { values: rows } });
     },
-    // Da acceso de edición al conector central sobre esta hoja (y solo esta), sin enviar correo de aviso.
-    async share(id) {
-      if (!G.cfg.CONNECTOR_EMAIL) return;
-      try { await api(`${DRIVE}/files/${id}/permissions?sendNotificationEmail=false`, { method: 'POST', body: { type: 'user', role: 'writer', emailAddress: G.cfg.CONNECTOR_EMAIL } }); }
-      catch (err) { throw new Error('No pudimos compartir la hoja con el servicio de Gestionado. Si tu cuenta es de una institución, puede que no permita compartir archivos fuera de ella. Detalle: ' + err.message); }
-    },
     addSheet: (id, title, hidden) => api(`${SHEETS}/${id}:batchUpdate`, { method: 'POST', body: { requests: [{ addSheet: { properties: { title, hidden: Boolean(hidden) } } }] } }),
     // Un módulo es una hoja de cálculo: la hoja de datos + la hoja oculta «_gestionado» con su configuración.
     async createModule(projectId, meta) {
@@ -116,7 +110,6 @@
         { updateSheetProperties: { properties: { sheetId: 0, title: G.TYPE_META[meta.type].sheet }, fields: 'title' } },
         { addSheet: { properties: { title: '_gestionado', hidden: true } } }] } });
       await D.saveMeta(f.id, meta, true);
-      await D.share(f.id);
       return f.id;
     },
     async module(id) {

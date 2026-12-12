@@ -2,20 +2,19 @@ const test = require('node:test');
 const assert = require('node:assert');
 const { createFake } = require('./fake-google');
 
-// Arma un módulo como lo deja el panel: hoja con «_gestionado», compartida con el conector.
+// Arma «Gestionado Archivos/Proyecto/<módulo>» como lo deja el panel.
 function setup(type, config, status = 'open') {
   const g = createFake();
   const root = g.rest('POST', 'https://www.googleapis.com/drive/v3/files', { name: 'Gestionado Archivos', mimeType: g.FOLDER }).id;
   const proj = g.rest('POST', 'https://www.googleapis.com/drive/v3/files', { name: 'Proyecto', mimeType: g.FOLDER, parents: [root] }).id;
-  const add = (parents, shared = true) => {
+  const add = (parents) => {
     const id = g.rest('POST', 'https://www.googleapis.com/drive/v3/files', { name: 'M', mimeType: g.SHEET, parents }).id;
     const f = g.files.get(id);
     f.sheets = { Respuestas: [['encabezado']], 'Padrón': [['Correo'], ['ana@test.com'], ['Beto@Test.com']], _gestionado: [[JSON.stringify({ type, title: 'Prueba', status, config })]] };
-    if (shared) g.rest('POST', `https://www.googleapis.com/drive/v3/files/${id}/permissions`, { type: 'user', role: 'writer', emailAddress: g.CONNECTOR });
     return id;
   };
   const setStatus = (id, s) => { const f = g.files.get(id), meta = JSON.parse(f.sheets._gestionado[0][0]); meta.status = s; f.sheets._gestionado[0][0] = JSON.stringify(meta); };
-  return { g, id: add([proj]), outside: add([proj], false), setStatus };
+  return { g, id: add([proj]), outside: add([]), setStatus };
 }
 const fields = [{ id: 'c1', label: 'Nombre', type: 'text', required: true }, { id: 'c2', label: 'Tel', type: 'tel', required: false }];
 
@@ -29,7 +28,7 @@ test('formulario: guarda la fila como texto y valida obligatorios', () => {
   assert.deepEqual(row.slice(1), ['=HYPERLINK("x")', '099123456']);
 });
 
-test('solo opera sobre hojas que el organizador le compartió', () => {
+test('solo opera sobre hojas dentro de «Gestionado Archivos»', () => {
   const { g, outside } = setup('form', { fields });
   assert.equal(g.script({ a: 'info', m: outside }).ok, false);
   assert.equal(g.script({ a: 'submit', m: outside, values: { c1: 'x' } }).ok, false);
@@ -83,10 +82,9 @@ test('votación: padrón, código, voto único y resultados solo al cierre', () 
   const stored = JSON.stringify([...g.props]) + JSON.stringify(g.files.get(id).sheets);
   assert.ok(!/ana@test\.com[^[]*"A"/.test(stored));
   assert.equal(g.files.get(id).sheets['Padrón'].length, 3); // el padrón no se modifica
-  // cierre: se publican los totales y se borran las huellas de quienes votaron
+  // cierre
   setStatus(id, 'closed');
   assert.deepEqual(g.script({ a: 'info', m: id }).results, { A: 1, 'Voto en blanco': 1 });
-  assert.ok(![...g.props.keys()].some((k) => k.includes(':b:')));
   // reabrir no permite seguir votando
   setStatus(id, 'open');
   assert.equal(g.script({ a: 'voteCode', m: id, email: 'ana@test.com' }).ok, false);

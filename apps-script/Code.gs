@@ -1,14 +1,14 @@
 /**
- * Gestionado — conector central (Google Apps Script)
+ * Gestionado — conector (Google Apps Script)
  *
- * Se instala UNA sola vez, en una cuenta de Google dedicada a Gestionado. Recibe lo que
- * envían las personas que completan un formulario, reservan un turno o votan, y lo guarda
- * en la hoja de cálculo del organizador. Solo puede abrir las hojas que cada organizador
- * le compartió desde el panel (eso ocurre automáticamente al crear una herramienta).
+ * Este script corre en TU cuenta de Google. Recibe lo que envían las personas que
+ * completan un formulario, reservan un turno o votan, y lo guarda en las hojas de
+ * cálculo de tu carpeta «Gestionado Archivos». Solo toca archivos de esa carpeta.
  *
  * Instalación: Implementar → Nueva implementación → Aplicación web →
  *   «Ejecutar como: Yo» y «Quién tiene acceso: Cualquier usuario».
  */
+var ROOT = 'Gestionado Archivos';
 var VERSION = 1;
 var BLANK = 'Voto en blanco';
 var CONFIG_SHEET = '_gestionado';
@@ -59,17 +59,24 @@ function withLock(fn) {
   try { return fn(); } finally { lock.releaseLock(); }
 }
 
-/** Abre un módulo: una hoja de cálculo compartida con esta cuenta que tenga la hoja «_gestionado». */
+/** Abre un módulo solo si es una hoja de Gestionado dentro de «Gestionado Archivos/<proyecto>/». */
 function openModule(id) {
   id = str(id, 100);
   if (!/^[\w-]{10,}$/.test(id)) throw fail('El enlace no es válido.');
-  var ss, sh, meta;
-  try {
-    ss = SpreadsheetApp.openById(id);
-    sh = ss.getSheetByName(CONFIG_SHEET);
-    meta = JSON.parse(sh.getRange(1, 1).getValue());
-  } catch (err) { throw fail('El enlace no es válido.'); }
-  if (!meta || !meta.type) throw fail('El enlace no es válido.');
+  var c = cache(), key = 'ok:' + id;
+  if (!c.get(key)) {
+    var okPlace = false;
+    try {
+      var p = DriveApp.getFileById(id).getParents();
+      if (p.hasNext()) { var r = p.next().getParents(); okPlace = r.hasNext() && r.next().getName() === ROOT; }
+    } catch (err) { okPlace = false; }
+    if (!okPlace) throw fail('El enlace no es válido.');
+    c.put(key, '1', 21600);
+  }
+  var ss = SpreadsheetApp.openById(id), sh = ss.getSheetByName(CONFIG_SHEET);
+  if (!sh) throw fail('El enlace no es válido.');
+  var meta;
+  try { meta = JSON.parse(sh.getRange(1, 1).getValue()); } catch (err) { throw fail('El enlace no es válido.'); }
   meta.config = meta.config || {};
   return { id: id, ss: ss, meta: meta };
 }
@@ -110,7 +117,7 @@ function info(req) {
   if (meta.type === 'votacion') {
     o.vote = { total: roll(m.ss).length, voted: Number(props().getProperty('v:' + m.id + ':n') || 0) };
     if (meta.status === 'closed') {
-      closeVote(m.id);
+      props().setProperty('v:' + m.id + ':x', '1'); // cierre definitivo: no se aceptan más votos aunque se reabra
       o.results = JSON.parse(props().getProperty('v:' + m.id + ':t') || '{}');
     }
   }
@@ -164,23 +171,14 @@ function book(req) {
 }
 
 // ---------- votación ----------
-// Anonimato: en ninguna hoja se anota quién votó ni qué votó cada persona. El conector guarda,
-// fuera del Drive del organizador, solo (a) huellas de los correos que ya votaron y (b) el total de votos de cada opción.
+// Anonimato: en ninguna hoja se anota quién votó ni qué votó cada persona. El script guarda
+// solo (a) huellas de los correos que ya votaron y (b) el total de votos de cada opción.
 // No existe un registro voto por voto, ni fechas: no hay nada que permita unir persona y voto.
 function roll(ss) {
   var sh = ss.getSheetByName(ROLL_SHEET);
   if (!sh || sh.getLastRow() < 2) return [];
   return sh.getRange(2, 1, sh.getLastRow() - 1, 1).getDisplayValues()
     .map(function (r) { return String(r[0]).trim().toLowerCase(); }).filter(String);
-}
-// Cierre definitivo: no se aceptan más votos aunque se reabra, y se borran las huellas de quienes votaron.
-function closeVote(id) {
-  var p = props();
-  if (p.getProperty('v:' + id + ':x')) return;
-  withLock(function () {
-    p.setProperty('v:' + id + ':x', '1');
-    for (var i = 0; i < 256; i++) p.deleteProperty('v:' + id + ':b:' + ('0' + i.toString(16)).slice(-2));
-  });
 }
 function voterHash(id, email) { return hmac(id + ':' + email).slice(0, 16); }
 function bucketKey(id, h) { return 'v:' + id + ':b:' + h.slice(0, 2); }

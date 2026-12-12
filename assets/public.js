@@ -3,7 +3,7 @@
 (function () {
   'use strict';
   const G = window.G, e = G.esc, $ = G.$, $$ = G.$$, root = $('#public');
-  const q = new URLSearchParams(location.search), dep = G.connector(), mid = q.get('m') || '';
+  const q = new URLSearchParams(location.search), dep = G.parseDep(q.get('d') || ''), mid = q.get('m') || '';
   const call = (a, extra) => G.script(dep, { a, m: mid, ...extra });
   const show = (html, wide) => { root.className = `container ${wide ? 'container-narrow' : 'container-tight'} py-4`; root.innerHTML = html + '<div class="text-center text-secondary small mt-3">Hecho con <a href="../" class="text-reset fw-medium">gestionado</a></div>'; window.scrollTo(0, 0); };
   const busy = (btn, on) => { if (btn) { btn.disabled = on; btn.classList.toggle('btn-loading', on); } };

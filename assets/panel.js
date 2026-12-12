@@ -36,8 +36,7 @@
         ['Teléfono de contacto', 'tel', true], ['Correo electrónico', 'email', false]].map(([label, type, required], i) => ({ id: 'c' + (i + 1), label, type, required, options: [] })),
     },
   };
-  const dep = async () => G.connector();
-  const NO_CONNECTOR = '<div class="alert alert-warning"><i class="ti ti-plug-off me-2"></i><strong>El sitio todavía no tiene configurado su conector.</strong> Podés crear y configurar herramientas, pero no publicarlas. Lo configura una sola vez quien administra Gestionado (pasos en el README).</div>';
+  const dep = async () => (await D.root()).settings.dep || null;
   const typeIcon = (type) => `<span class="avatar bg-primary-lt"><i class="ti ti-${G.TYPE_META[type].icon}"></i></span>`;
   const badge = (status) => `<span class="badge bg-${G.STATUS[status].color}-lt">${G.STATUS[status].label}</span>`;
 
@@ -47,7 +46,7 @@
     box.innerHTML = !G.auth.connected() ? '' : `<div class="nav-item dropdown"><a href="#" class="nav-link d-flex lh-1 p-0" data-bs-toggle="dropdown" aria-label="Menú de usuario">
       <span class="avatar avatar-sm bg-primary-lt">${e(((u && u.displayName) || '?').charAt(0).toUpperCase())}</span>
       <div class="d-none d-md-block ps-2"><div>${e((u && u.displayName) || '')}</div><div class="mt-1 small text-secondary">${e((u && u.emailAddress) || '')}</div></div></a>
-      <div class="dropdown-menu dropdown-menu-end">
+      <div class="dropdown-menu dropdown-menu-end"><a class="dropdown-item" href="#/conector"><i class="ti ti-plug me-2"></i>Conector</a>
       <button class="dropdown-item" id="sign-out"><i class="ti ti-logout me-2"></i>Cerrar sesión</button></div></div>`;
     const out = $('#sign-out');
     if (out) out.onclick = () => { G.auth.signOut(); renderUser(); route(); };
@@ -73,8 +72,8 @@
     view.innerHTML = page(header('Panel', `Hola, ${e(((G.auth.user && G.auth.user.displayName) || '').split(' ')[0])}`,
       `<a href="${D.folderUrl((await D.root()).id)}" target="_blank" rel="noopener" class="btn"><i class="ti ti-brand-google-drive me-1"></i>${e(G.cfg.ROOT_FOLDER)}</a>
        <button class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#new-project"><i class="ti ti-plus me-1"></i>Nuevo proyecto</button>`), `
-      ${d ? '' : NO_CONNECTOR}
-      <div class="row row-cards mb-3">${[['folders', 'Proyectos', projects.length], ['apps', 'Herramientas creadas', modules.length], ['world', 'Publicadas ahora', open], ['pencil', 'En borrador', modules.filter((m) => m.appProperties.status === 'draft').length]]
+      ${d ? '' : `<div class="alert alert-info d-flex align-items-center"><i class="ti ti-plug fs-2 me-3"></i><div class="flex-fill"><strong>Falta instalar el conector.</strong> Es un paso único de unos minutos y permite que otras personas completen tus formularios, turnos y votaciones.</div><a class="btn btn-primary ms-3" href="#/conector">Instalar</a></div>`}
+      <div class="row row-cards mb-3">${[['folders', 'Proyectos', projects.length], ['apps', 'Herramientas creadas', modules.length], ['world', 'Publicadas ahora', open], ['plug', 'Conector', d ? 'Activo' : 'Pendiente']]
         .map(([icon, label, n]) => `<div class="col-sm-6 col-lg-3"><div class="card card-sm"><div class="card-body"><div class="row align-items-center"><div class="col-auto"><span class="avatar bg-primary-lt"><i class="ti ti-${icon} fs-2"></i></span></div>
           <div class="col"><div class="h1 mb-0">${e(n)}</div><div class="text-secondary">${label}</div></div></div></div></div></div>`).join('')}</div>
       <div class="row row-cards"><div class="col-lg-7"><h3 class="mb-3">Tus proyectos</h3>
@@ -135,7 +134,7 @@
   async function loadModule(id) {
     const mod = await D.module(id);
     const [project, d] = await Promise.all([D.project(mod.projectId), dep()]);
-    return { ...mod, project, dep: d, url: d ? G.publicUrl(id) : null };
+    return { ...mod, project, dep: d, url: d ? G.publicUrl(d, id) : null };
   }
   const modHeader = (m) => header(`<a href="#/" class="text-reset">Proyectos</a> / <a href="#/p/${m.project.id}" class="text-reset">${e(m.project.name)}</a>`,
     `<span class="avatar avatar-sm bg-primary-lt me-2"><i class="ti ti-${G.TYPE_META[m.meta.type].icon}"></i></span>${e(m.meta.title)} <span class="ms-2">${badge(m.meta.status)}</span>`,
@@ -143,7 +142,7 @@
      ${m.meta.type === 'votacion' ? '' : '<button class="btn" id="csv"><i class="ti ti-download me-1"></i>CSV</button>'}
      <a href="#/m/${m.id}/edit" class="btn"><i class="ti ti-settings me-1"></i>Configurar</a>`);
   function shareCard(m) {
-    if (!m.dep) return NO_CONNECTOR;
+    if (!m.dep) return `<div class="alert alert-info d-flex align-items-center"><i class="ti ti-plug fs-2 me-3"></i><div class="flex-fill">Para publicar y obtener el enlace y el código QR, primero instalá el conector (un paso único).</div><a class="btn btn-primary ms-3" href="#/conector">Instalar</a></div>`;
     const st = m.meta.status, isVote = m.meta.type === 'votacion';
     return `<div class="card mb-3"><div class="card-body"><div class="row g-3 align-items-center">
       <div class="col-auto"><a href="#/m/${m.id}/cartel" class="qr-thumb d-block" title="Ver cartel con QR">${G.qrSvg(m.url)}</a></div>
@@ -166,7 +165,6 @@
       if (to === 'open' && !(c.fields || []).length) { setFlash('danger', 'Agregá al menos un campo al formulario.'); return route(); }
       if (to === 'open' && m.meta.type === 'turnos' && !G.turnosState(c).total) { setFlash('danger', 'Definí al menos un día y un horario de atención.'); return route(); }
       busy(b, true);
-      try { if (to === 'open') await D.share(m.id); } catch (err) { setFlash('danger', err.message); return route(); }
       await D.saveMeta(m.id, { ...m.meta, status: to });
       setFlash('success', to === 'open' ? 'Publicado. Ya podés compartir el enlace.' : 'Cerrado. Ya no se reciben respuestas.');
       route();
@@ -222,6 +220,7 @@
       main = `<div class="card mb-3"><div class="card-header"><h3 class="card-title">Pasos para abrir la votación</h3></div><div class="list-group list-group-flush">
         <div class="list-group-item d-flex align-items-center">${step(ready)}<div class="flex-fill"><div class="fw-medium">1. Pregunta y opciones</div><div class="text-secondary small">${ready ? `${e(c.question)} (${c.options.length} opciones)` : 'Definí la pregunta y al menos dos opciones.'}</div></div><a class="btn btn-sm" href="#/m/${m.id}/edit">Configurar</a></div>
         <div class="list-group-item d-flex align-items-center">${step(total)}<div class="flex-fill"><div class="fw-medium">2. Padrón de habilitados</div><div class="text-secondary small">${total ? `${total} correos cargados.` : 'Subí la lista de correos que pueden votar.'}</div></div></div>
+        <div class="list-group-item d-flex align-items-center">${step(m.dep)}<div class="flex-fill"><div class="fw-medium">3. Conector instalado</div><div class="text-secondary small">${m.dep ? 'Los códigos de verificación se envían desde tu cuenta de Google.' : 'Necesario para enviar los códigos y recibir los votos.'}</div></div>${m.dep ? '' : '<a class="btn btn-sm btn-primary" href="#/conector">Instalar</a>'}</div>
         <div class="list-group-item"><button class="btn btn-primary" id="vote-open" ${ready && total && m.dep ? '' : 'disabled'}><i class="ti ti-player-play me-1"></i>Abrir la votación</button>
           <span class="text-secondary small ms-2">Al abrir, ya no se pueden cambiar las opciones ni el padrón.</span></div></div></div>
         <form class="card" id="padron-form"><div class="card-header"><h3 class="card-title">Padrón de habilitados</h3></div><div class="card-body">
@@ -239,13 +238,13 @@
     } else {
       const res = info && info.results ? G.tally(c, info.results) : null;
       main = `<div class="card"><div class="card-header"><h3 class="card-title">Resultados</h3></div><div class="card-body"><h4>${e(c.question)}</h4>
-        ${res ? `<p class="text-secondary">Votos emitidos: <strong>${res.total}</strong> de ${total} habilitados.</p>${G.resultsHtml(res)}` : `<div class="alert alert-warning mb-0">No pudimos leer los resultados: ${e(infoError || 'el sitio no tiene configurado su conector')}</div>`}</div></div>`;
+        ${res ? `<p class="text-secondary">Votos emitidos: <strong>${res.total}</strong> de ${total} habilitados.</p>${G.resultsHtml(res)}` : `<div class="alert alert-warning mb-0">No pudimos leer los resultados: ${e(infoError || 'falta el conector')}</div>`}</div></div>`;
     }
     view.innerHTML = page(modHeader(m), `${shareCard(m)}<div class="row row-cards mb-3">${G.stat('Habilitados en el padrón', total)}${G.stat('Ya votaron', voted, '', pct)}${G.stat('Participación', pct + ' %')}
       ${G.stat('Opciones', (c.options || []).length, c.allowBlank ? 'Más voto en blanco' : 'Sin voto en blanco')}</div>
       <div class="row row-cards"><div class="col-lg-7">${main}</div><div class="col-lg-5"><div class="card"><div class="card-header"><h3 class="card-title"><i class="ti ti-shield-lock me-1"></i>Cómo se protege el voto</h3></div><div class="card-body"><ul class="list-unstyled space-y mb-0">
       ${['Solo votan los correos del padrón, y cada uno una única vez.', 'Cada persona valida su correo con un código de un solo uso que vence en 10 minutos.', 'El voto se confirma dos veces antes de emitirse y después no se puede cambiar.',
-        'No se guarda ningún registro voto por voto: solo el total de cada opción y una huella de los correos que ya votaron, sin fechas.', 'Los votos se cuentan fuera de tu Drive: ni vos como organizador podés ver ni modificar qué votó cada persona.', 'Los resultados se conocen recién al cierre, que es definitivo.']
+        'No se guarda ningún registro voto por voto: solo el total de cada opción y una huella de los correos que ya votaron, sin fechas.', 'En tu Drive no se anota quién votó ni qué votó cada persona.', 'Los resultados se conocen recién al cierre, que es definitivo.']
         .map((t) => `<li class="d-flex"><i class="ti ti-check text-green me-2 mt-1"></i><span>${t}</span></li>`).join('')}</ul></div></div></div></div>`);
     bindShare(m, []);
     const file = $('#padron-file'); if (file) file.onchange = async () => { if (file.files[0]) $('#padron').value = await file.files[0].text(); };
@@ -257,7 +256,7 @@
       await D.writeSheet(m.id, 'Padrón', [['Correo habilitado'], ...emails.map((x) => [x])]);
       setFlash('success', `Padrón cargado: ${emails.length} personas habilitadas.`); route();
     };
-    const vo = $('#vote-open'); if (vo) vo.onclick = async () => { busy(vo, true); try { await D.share(m.id); } catch (err) { setFlash('danger', err.message); return route(); } await D.saveMeta(m.id, { ...m.meta, status: 'open' }); setFlash('success', 'Votación abierta. Ya podés compartir el enlace.'); route(); };
+    const vo = $('#vote-open'); if (vo) vo.onclick = async () => { busy(vo, true); await D.saveMeta(m.id, { ...m.meta, status: 'open' }); setFlash('success', 'Votación abierta. Ya podés compartir el enlace.'); route(); };
     const cf = $('#close-form'); if (cf) cf.onsubmit = async (ev) => {
       ev.preventDefault();
       if ($('#close-confirm').value.trim() !== 'CERRAR') { setFlash('danger', 'Para cerrar la votación escribí CERRAR en el cuadro de confirmación.'); return route(); }
@@ -356,12 +355,45 @@
   // ---------- Cartel con QR ----------
   async function viewPoster(id) {
     const m = await loadModule(id);
-    if (!m.url) return go('#/m/' + id);
+    if (!m.url) return go('#/conector');
     view.innerHTML = `<div class="container container-tight py-4"><div class="text-center mb-3 d-print-none"><a class="btn" href="#/m/${id}"><i class="ti ti-arrow-left me-1"></i>Volver</a>
       <button class="btn btn-primary" id="print"><i class="ti ti-printer me-1"></i>Imprimir</button></div>
       <div class="card card-md"><div class="card-body text-center py-5"><h1 class="display-6 mb-2">${e(m.meta.title)}</h1>${m.meta.description ? `<p class="fs-3 text-secondary pre-line">${e(m.meta.description)}</p>` : ''}
       <div class="qr-poster mx-auto my-3" style="max-width:20rem">${G.qrSvg(m.url)}</div><p class="fs-3 mb-0">Escaneá el código con la cámara de tu celular</p></div></div></div>`;
     $('#print').onclick = () => window.print();
+  }
+
+  // ---------- Conector ----------
+  async function viewConnector() {
+    const d = await dep();
+    let code = '';
+    try { code = await (await fetch('../apps-script/Code.gs')).text(); } catch { code = 'No se pudo cargar el código. Está en apps-script/Code.gs del repositorio.'; }
+    view.innerHTML = page(header('<a href="#/" class="text-reset">Panel</a>', 'Conector'), `<div class="row row-cards"><div class="col-lg-7"><div class="card"><div class="card-body">
+      <p>El conector es un pequeño programa que se instala <strong>una sola vez en tu cuenta de Google</strong>. Recibe lo que envían las personas que usan tus enlaces (que no inician sesión) y lo guarda en tu Drive. Solo toca los archivos de la carpeta «${e(G.cfg.ROOT_FOLDER)}».</p>
+      <ol class="setup-steps"><li>Abrí <a href="https://script.google.com/home/projects/create" target="_blank" rel="noopener">script.google.com</a> y creá un proyecto nuevo. Ponele de nombre «Gestionado».</li>
+        <li>Borrá lo que aparece en el editor y pegá este código:<textarea class="form-control code-box mt-2" id="gs-code" readonly>${e(code)}</textarea>
+          <button class="btn btn-sm mt-2" id="copy-code"><i class="ti ti-copy me-1"></i>Copiar código</button></li>
+        <li>Arriba a la derecha: <strong>Implementar → Nueva implementación</strong>. En el engranaje elegí <strong>Aplicación web</strong>.</li>
+        <li>Elegí <strong>Ejecutar como: Yo</strong> y <strong>Quién tiene acceso: Cualquier usuario</strong>. Tocá <strong>Implementar</strong>.</li>
+        <li>Google te va a pedir autorización. Si aparece «Google no verificó esta aplicación», elegí <strong>Configuración avanzada → Ir a Gestionado</strong>: es tu propio programa, en tu propia cuenta.</li>
+        <li>Copiá la <strong>URL de la aplicación web</strong> (termina en <code>/exec</code>) y pegala acá:</li></ol>
+      <form id="dep-form"><div class="input-group"><input class="form-control font-monospace" id="dep-url" placeholder="https://script.google.com/macros/s/…/exec" value="${d ? e(G.scriptUrl(d)) : ''}" required>
+        <button class="btn btn-primary">Verificar y guardar</button></div><div id="dep-msg" class="mt-2"></div></form></div></div></div>
+      <div class="col-lg-5"><div class="card"><div class="card-body"><h3 class="card-title">Estado</h3>
+        <p>${d ? '<span class="badge bg-green-lt">Activo</span> El conector está instalado.' : '<span class="badge bg-secondary-lt">Pendiente</span> Todavía no instalaste el conector.'}</p>
+        <h3 class="card-title mt-4">Para tener en cuenta</h3><ul class="mb-0"><li>Los códigos de verificación de las votaciones se envían desde tu cuenta de Google, que tiene un tope diario de correos (unos 100 por día en cuentas gratuitas y 1.500 en Google Workspace).</li>
+        <li>Si tu cuenta es de una institución y no te deja elegir «Cualquier usuario», el administrador lo tiene bloqueado: usá una cuenta personal de Gmail.</li>
+        <li>Si más adelante publicamos una versión nueva del conector, vas a tener que pegar el código nuevo y elegir <strong>Implementar → Administrar implementaciones → Editar → Versión nueva</strong>.</li></ul></div></div></div></div>`);
+    $('#copy-code').onclick = async (ev) => { try { await navigator.clipboard.writeText(code); } catch { $('#gs-code').select(); document.execCommand('copy'); } ev.currentTarget.innerHTML = '<i class="ti ti-check me-1"></i>Copiado'; };
+    $('#dep-form').onsubmit = async (ev) => {
+      ev.preventDefault();
+      const id = G.parseDep($('#dep-url').value), msg = $('#dep-msg');
+      if (!id) { msg.innerHTML = '<div class="text-danger">Esa no parece la URL de la aplicación web. Tiene que terminar en /exec.</div>'; return; }
+      busy(ev.submitter, true);
+      try { const r = await G.script(id, { a: 'ping' }); if (!r.gestionado) throw new Error('La URL respondió, pero no es el conector de Gestionado.');
+        await D.saveSettings({ dep: id }); setFlash('success', 'Conector verificado y guardado.'); go('#/'); }
+      catch (err) { busy(ev.submitter, false); msg.innerHTML = `<div class="text-danger">No pudimos verificar el conector: ${e(err.message)} Revisá que el acceso sea «Cualquier usuario».</div>`; }
+    };
   }
 
   // ---------- Rutas ----------
@@ -379,6 +411,7 @@
       else if (parts[0] === 'm' && parts[2] === 'edit') await viewEdit(parts[1]);
       else if (parts[0] === 'm' && parts[2] === 'cartel') await viewPoster(parts[1]);
       else if (parts[0] === 'm' && parts[1]) await viewModule(parts[1]);
+      else if (parts[0] === 'conector') await viewConnector();
       else go('#/');
     } catch (err) {
       if (err.auth) { renderUser(); return viewLogin(false); }
