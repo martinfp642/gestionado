@@ -1,58 +1,64 @@
 # Gestionado
 
-Plataforma para que cada cliente gestione sus proyectos con **formularios**, **agendas de turnos** y **votaciones anónimas**.
-Los datos se guardan en el Google Drive de cada cliente, dentro de la carpeta `Gestionado Archivos/<proyecto>/`.
-Interfaz basada en [Tabler](https://github.com/tabler/tabler).
+Formularios, agendas de turnos y votaciones para organizaciones. Es un **sitio estático** (funciona en GitHub Pages, sin servidor)
+y cada organizador guarda sus datos en **su propio Google Drive**, dentro de la carpeta `Gestionado Archivos/<proyecto>/`.
 
-## Probar en local
+## Cómo funciona
 
-```bash
-npm install
-DEV_LOGIN=1 npm start
-```
+| Quién | Qué hace | Con qué se conecta |
+|---|---|---|
+| Organizador | Inicia sesión con Google en `/app/`, crea proyectos y herramientas, ve los resultados | Su navegador habla directo con Google Drive y Sheets (permiso `drive.file`: solo los archivos que crea Gestionado) |
+| Público | Abre un enlace o QR (`/r/?d=…&m=…`) y completa. **No necesita cuenta ni iniciar sesión** | El «conector»: un Google Apps Script instalado en la cuenta del organizador, que escribe en su Drive |
 
-El único ingreso es con Google. Para probar sin credenciales, `DEV_LOGIN=1` habilita un usuario de demostración: los "archivos de Drive"
-se guardan en `data/drive/` y los correos (códigos de votación) aparecen en la «Bandeja de prueba» del panel.
+Cada herramienta es una hoja de cálculo en el Drive del organizador: la hoja visible (`Respuestas` o `Padrón`) y una hoja oculta
+`_gestionado` con su configuración.
 
-## Conectar con Google
+## Puesta en marcha (una sola vez, la hace el dueño del sitio)
 
-1. En [Google Cloud Console](https://console.cloud.google.com/) crear un proyecto y habilitar **Google Drive API**, **Google Sheets API** y **Gmail API**.
-2. Configurar la pantalla de consentimiento OAuth con los permisos `drive.file` y `gmail.send`.
-3. Crear credenciales «ID de cliente OAuth → Aplicación web» con URI de redirección `https://TU-DOMINIO/auth/google/callback`.
-4. Copiar `.env.example` a `.env` y completar `BASE_URL`, `SECRET`, `GOOGLE_CLIENT_ID` y `GOOGLE_CLIENT_SECRET`.
+### 1. GitHub Pages y dominio
+1. En el repositorio: **Settings → Pages → Deploy from a branch**, rama `main`, carpeta `/ (root)`.
+2. En **Custom domain** escribí tu dominio (eso crea el archivo `CNAME`) y activá **Enforce HTTPS**.
+3. En el proveedor donde compraste el dominio, creá los registros DNS que indica GitHub
+   (un `CNAME` de `www` hacia `USUARIO.github.io`, y los registros `A` de GitHub para el dominio raíz).
 
-Permisos que se piden al cliente:
+### 2. Google Cloud (ingreso con Google)
+1. [console.cloud.google.com](https://console.cloud.google.com) → creá un proyecto.
+2. **APIs y servicios → Biblioteca**: habilitá **Google Drive API** y **Google Sheets API**.
+3. **Pantalla de consentimiento de OAuth**: tipo *Externo*, con el permiso `.../auth/drive.file`. Publicala («En producción») para que
+   pueda entrar cualquier cuenta; `drive.file` no es un permiso sensible, así que no requiere la revisión larga de Google.
+4. **Credenciales → Crear credencial → ID de cliente de OAuth → Aplicación web**. En **Orígenes autorizados de JavaScript**
+   agregá tu dominio (ej. `https://tudominio.com`) y, para probar, `http://localhost:3000`.
+5. Copiá el **ID de cliente** y pegalo en `assets/config.js` (`GOOGLE_CLIENT_ID`). Es público por diseño; **nunca** pongas el *client secret*.
 
-- `drive.file`: Gestionado solo ve los archivos que él mismo crea. No accede al resto del Drive.
-- `gmail.send` (solo al preparar una votación): enviar los códigos de verificación desde el Gmail del organizador.
-  Es un permiso «sensible»: para uso público Google exige verificar la aplicación.
-
-## Qué guarda cada parte
-
-| Dato | Dónde |
-|---|---|
-| Respuestas de formularios y reservas (datos personales) | Hoja de cálculo en el Drive del cliente |
-| Padrón de una votación (correos) | Hoja en el Drive del cliente |
-| Resultados y comprobantes al cierre | Hoja en el Drive del cliente |
-| Definición de formularios, cupos ocupados, urna de votos | Base SQLite del servidor (`data/gestionado.db`) |
+### 3. El conector (lo hace cada organizador, guiado desde el panel)
+El panel muestra los pasos en **Conector**: crear un proyecto en script.google.com, pegar `apps-script/Code.gs`,
+**Implementar → Aplicación web** («Ejecutar como: Yo», «Acceso: Cualquier usuario») y pegar la URL en el panel.
 
 ## Votación: cómo se protege el secreto
 
-- Solo votan los correos del padrón; el servidor guarda una huella HMAC de cada correo, no el correo.
-- Verificación con código de 6 dígitos por correo (vence en 10 min, 5 intentos, envíos limitados).
-- Doble confirmación antes de emitir; el voto no se puede cambiar.
-- El padrón registra solo «ya votó», sin fecha. La urna guarda solo la opción, con identificador aleatorio, sin fecha
-  y en una tabla cuyo orden físico no refleja el orden de emisión. No existe ningún dato que vincule persona y voto.
-- Los resultados se muestran recién al cierre. Cada votante recibe un comprobante para verificar que su voto fue contado.
-- La respuesta al pedir un código es idéntica esté o no el correo en el padrón.
+- Solo votan los correos del padrón, una vez cada uno; se valida el correo con un código de 6 dígitos (10 minutos, 5 intentos).
+- Dos confirmaciones antes de emitir; el voto no se puede cambiar.
+- No existe un registro voto por voto. El conector guarda solo el **total por opción** y una **huella** de los correos que ya votaron,
+  sin fechas. En las hojas de Drive no se anota quién votó ni qué votó.
+- Resultados recién al cierre, que es definitivo (reabrir no permite seguir votando).
+- Pedir un código responde igual esté o no el correo en el padrón.
 
-Límite conocido: el anonimato se basa en que el servidor **no guarda** el vínculo, no en criptografía de extremo a extremo.
-Quien administre el servidor debe ser de confianza (no agregar registros que asocien correo y voto).
-Es adecuado para elecciones de comisiones, centros educativos o asambleas; no para elecciones con exigencia legal de auditoría.
+**Límite que hay que conocer:** el conector corre en la cuenta del organizador. Usado tal cual, el organizador no puede saber
+qué votó cada persona; pero alguien con conocimientos técnicos que **modifique el conector** en su propia cuenta podría registrarlo.
+Sirve para comisiones, centros educativos o asambleas donde se confía en quien organiza; no para elecciones con exigencia legal de auditoría.
 
-## Estructura
+Otros límites: los códigos se envían desde la cuenta del organizador (unos 100 correos por día en cuentas gratuitas, 1.500 en Google Workspace),
+y el padrón admite algunos miles de votantes por la capacidad de almacenamiento del conector.
 
-- `src/server.js` arranque · `src/routes/` rutas (auth, panel, páginas públicas)
-- `src/store/` almacenamiento (`google.js` Drive/Sheets, `local.js` modo de prueba)
-- `src/google.js` OAuth y llamadas a las APIs · `src/mailer.js` correo
-- `views/` plantillas EJS · `public/` estilos y script
+## Desarrollo
+
+```bash
+npm start   # sirve el sitio en http://localhost:3000
+```
+
+```bash
+npm test    # prueba el conector con un Google simulado (test/fake-google.js)
+```
+
+Estructura: `index.html` portada · `app/` panel · `r/` página pública · `assets/` código y estilos ·
+`apps-script/Code.gs` conector · `vendor/` Tabler, íconos y generador de QR.

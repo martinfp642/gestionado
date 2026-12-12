@@ -1,9 +1,0 @@
-<%- include('../partials/vote-top') %>
-<span class="badge bg-red-lt mb-3">Votación cerrada</span>
-<h2 class="h3"><%= mod.config.question %></h2>
-<p class="text-secondary">Votaron <strong><%= results.total %></strong> de <%= stats.total %> personas habilitadas.</p>
-<%- include('../partials/results', { results }) %>
-<details class="mt-4"><summary class="fw-medium">Comprobantes de los votos contados (<%= receipts.length %>)</summary>
-  <p class="small text-secondary mt-2">Si votaste, buscá tu comprobante para verificar que tu voto fue incluido. La lista está ordenada alfabéticamente y no indica la opción elegida.</p>
-  <div class="receipts font-monospace small"><% receipts.forEach((x) => { %><span><%= x %></span><% }) %></div></details>
-<%- include('../partials/vote-foot') %>

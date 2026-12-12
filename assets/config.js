@@ -1,0 +1,9 @@
+// Configuración pública de Gestionado.
+// El ID de cliente de OAuth es PÚBLICO por diseño: puede quedar en el repositorio.
+// NUNCA pongas acá un "client secret" (el flujo de navegador no lo usa). La seguridad la da
+// la lista de «Orígenes autorizados de JavaScript» del cliente en Google Cloud.
+window.GESTIONADO = {
+  // Pegá acá el «ID de cliente» (termina en .apps.googleusercontent.com):
+  GOOGLE_CLIENT_ID: '',
+  ROOT_FOLDER: 'Gestionado Archivos',
+};

@@ -1,0 +1,425 @@
+// Panel del organizador: aplicación de una sola página, sin servidor.
+(function () {
+  'use strict';
+  const G = window.G, e = G.esc, $ = G.$, $$ = G.$$, D = G.drive, view = $('#view');
+  let flash = null;
+  const setFlash = (type, text) => { flash = { type, text }; };
+  const go = (hash) => { if (location.hash === hash) route(); else location.hash = hash; };
+  const loading = () => { view.innerHTML = '<div class="gst-loading"><div class="spinner-border text-secondary" role="status"><span class="visually-hidden">Cargando…</span></div></div>'; };
+  const busy = (btn, on) => { if (btn) { btn.disabled = on; btn.classList.toggle('btn-loading', on); } };
+  const header = (pre, title, actions = '') => `<div class="page-header d-print-none"><div class="container-xl"><div class="row g-2 align-items-center">
+    <div class="col"><div class="page-pretitle">${pre}</div><h2 class="page-title">${title}</h2></div><div class="col-auto ms-auto btn-list">${actions}</div></div></div></div>`;
+  const page = (head, body) => `${head}<div class="page-body"><div class="container-xl">${flashHtml()}${body}</div></div>`;
+  function flashHtml() {
+    if (!flash) return '';
+    const f = flash; flash = null;
+    return `<div class="alert alert-${f.type}" role="alert"><i class="ti ti-${f.type === 'success' ? 'circle-check' : 'alert-circle'} me-2"></i>${e(f.text)}</div>`;
+  }
+  const DEFAULTS = {
+    form: () => ({ fields: [{ id: 'c1', label: 'Nombre y apellido', type: 'text', required: true, options: [] }] }),
+    turnos: () => ({ dates: [], ranges: [{ from: '09:00', to: '12:00' }], slotMinutes: 15, capacity: 1, info: '', docs: [], links: [],
+      fields: [{ id: 'c1', label: 'Nombre y apellido', type: 'text', required: true, options: [] }, { id: 'c2', label: 'Teléfono de contacto', type: 'tel', required: true, options: [] }] }),
+    votacion: () => ({ question: '', options: [], allowBlank: true }),
+  };
+  // Plantilla del caso real: confirmación de inscripciones con agenda previa
+  // (4 días, 9-12 y 14-17 h, franjas de 15 minutos, 2 cupos por franja = 192 turnos).
+  const TEMPLATE = {
+    title: 'Inscripciones a 7.º año',
+    description: 'Elegí día y hora para confirmar la inscripción. La atención es únicamente con agenda previa.',
+    config: {
+      dates: ['2026-12-22', '2026-12-23', '2026-12-28', '2026-12-29'], ranges: [{ from: '09:00', to: '12:00' }, { from: '14:00', to: '17:00' }], slotMinutes: 15, capacity: 2,
+      info: 'Si el estudiante quedó asignado a este liceo y la familia desea solicitar un cambio de centro, debe hacerlo a través del Formulario Único de Cambio de Centro de CODICEN, disponible en www.anep.edu.uy, del 14/12/2026 al 31/01/2027. En ese caso no corresponde confirmar la inscripción.',
+      docs: ['Cédula de identidad o pasaporte vigente del estudiante.', 'Cédula de identidad o pasaporte vigente del adulto responsable.', 'Carné de aptitud física vigente.',
+        'Informes psicológicos o psicopedagógicos, en caso de contar con ellos.', 'Si es posible, la Ficha Socioeducativa y la Ficha de Salud Estudiantil impresas y completas (también se pueden completar en el liceo).'],
+      links: [],
+      fields: [['Nombre y apellido del estudiante', 'text', true], ['Cédula del estudiante', 'text', true], ['Nombre y apellido del adulto responsable', 'text', true],
+        ['Teléfono de contacto', 'tel', true], ['Correo electrónico', 'email', false]].map(([label, type, required], i) => ({ id: 'c' + (i + 1), label, type, required, options: [] })),
+    },
+  };
+  const dep = async () => (await D.root()).settings.dep || null;
+  const typeIcon = (type) => `<span class="avatar bg-primary-lt"><i class="ti ti-${G.TYPE_META[type].icon}"></i></span>`;
+  const badge = (status) => `<span class="badge bg-${G.STATUS[status].color}-lt">${G.STATUS[status].label}</span>`;
+
+  // ---------- Acceso ----------
+  function renderUser() {
+    const u = G.auth.user, box = $('#user-box');
+    box.innerHTML = !G.auth.connected() ? '' : `<div class="nav-item dropdown"><a href="#" class="nav-link d-flex lh-1 p-0" data-bs-toggle="dropdown" aria-label="Menú de usuario">
+      <span class="avatar avatar-sm bg-primary-lt">${e(((u && u.displayName) || '?').charAt(0).toUpperCase())}</span>
+      <div class="d-none d-md-block ps-2"><div>${e((u && u.displayName) || '')}</div><div class="mt-1 small text-secondary">${e((u && u.emailAddress) || '')}</div></div></a>
+      <div class="dropdown-menu dropdown-menu-end"><a class="dropdown-item" href="#/conector"><i class="ti ti-plug me-2"></i>Conector</a>
+      <button class="dropdown-item" id="sign-out"><i class="ti ti-logout me-2"></i>Cerrar sesión</button></div></div>`;
+    const out = $('#sign-out');
+    if (out) out.onclick = () => { G.auth.signOut(); renderUser(); route(); };
+  }
+  function viewLogin(failed) {
+    view.innerHTML = `<div class="container container-tight py-5"><div class="card card-md"><div class="card-body text-center py-5">
+      <h1 class="h1 mb-2">Iniciar sesión</h1>
+      <p class="text-secondary">Entrá con tu cuenta de Google. Gestionado guarda tus proyectos en tu propio Drive, dentro de la carpeta «${e(G.cfg.ROOT_FOLDER)}».</p>
+      ${!G.auth.configured() ? '<div class="alert alert-warning text-start">Falta configurar el <strong>ID de cliente de Google</strong> en <code>assets/config.js</code>. Los pasos están en el archivo README.</div>' : ''}
+      ${failed ? '<div class="alert alert-danger text-start">No pudimos iniciar sesión. Si se abrió una ventana de Google, completá el ingreso y aceptá el permiso.</div>' : ''}
+      <button class="btn btn-primary btn-lg" id="login" ${G.auth.configured() ? '' : 'disabled'}><i class="ti ti-brand-google me-2"></i>Iniciar sesión con Google</button>
+      <p class="text-secondary small mt-3 mb-0">Solo pedimos acceso a los archivos que crea Gestionado. No podemos ver el resto de tu Drive.</p>
+    </div></div></div>`;
+    $('#login').onclick = async (ev) => { busy(ev.currentTarget, true); const ok = await G.auth.connect(true); renderUser(); if (ok) route(); else viewLogin(true); };
+  }
+
+  // ---------- Panel general ----------
+  async function viewDashboard() {
+    const [projects, modules, d] = await Promise.all([D.projects(), D.modules(), dep()]);
+    const open = modules.filter((m) => m.appProperties.status === 'open').length;
+    const byProject = (id) => modules.filter((m) => (m.parents || []).includes(id)).length;
+    const names = Object.fromEntries(projects.map((p) => [p.id, p.name]));
+    view.innerHTML = page(header('Panel', `Hola, ${e(((G.auth.user && G.auth.user.displayName) || '').split(' ')[0])}`,
+      `<a href="${D.folderUrl((await D.root()).id)}" target="_blank" rel="noopener" class="btn"><i class="ti ti-brand-google-drive me-1"></i>${e(G.cfg.ROOT_FOLDER)}</a>
+       <button class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#new-project"><i class="ti ti-plus me-1"></i>Nuevo proyecto</button>`), `
+      ${d ? '' : `<div class="alert alert-info d-flex align-items-center"><i class="ti ti-plug fs-2 me-3"></i><div class="flex-fill"><strong>Falta instalar el conector.</strong> Es un paso único de unos minutos y permite que otras personas completen tus formularios, turnos y votaciones.</div><a class="btn btn-primary ms-3" href="#/conector">Instalar</a></div>`}
+      <div class="row row-cards mb-3">${[['folders', 'Proyectos', projects.length], ['apps', 'Herramientas creadas', modules.length], ['world', 'Publicadas ahora', open], ['plug', 'Conector', d ? 'Activo' : 'Pendiente']]
+        .map(([icon, label, n]) => `<div class="col-sm-6 col-lg-3"><div class="card card-sm"><div class="card-body"><div class="row align-items-center"><div class="col-auto"><span class="avatar bg-primary-lt"><i class="ti ti-${icon} fs-2"></i></span></div>
+          <div class="col"><div class="h1 mb-0">${e(n)}</div><div class="text-secondary">${label}</div></div></div></div></div></div>`).join('')}</div>
+      <div class="row row-cards"><div class="col-lg-7"><h3 class="mb-3">Tus proyectos</h3>
+        ${projects.length ? '' : `<div class="card"><div class="empty"><div class="empty-icon"><i class="ti ti-folder-plus fs-1"></i></div><p class="empty-title">Creá tu primer proyecto</p>
+          <p class="empty-subtitle text-secondary">Cada proyecto tiene su propia carpeta dentro de «${e(G.cfg.ROOT_FOLDER)}» en tu Drive.</p>
+          <div class="empty-action"><button class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#new-project"><i class="ti ti-plus me-1"></i>Nuevo proyecto</button></div></div></div>`}
+        <div class="row row-cards">${projects.map((p) => `<div class="col-sm-6"><a class="card card-link h-100" href="#/p/${p.id}"><div class="card-body">
+          <div class="d-flex align-items-center mb-2"><span class="avatar bg-primary-lt me-3"><i class="ti ti-folder fs-2"></i></span><div class="text-truncate"><div class="fw-bold text-truncate">${e(p.name)}</div>
+          <div class="text-secondary small text-truncate">${e(p.description || 'Sin descripción')}</div></div></div><div class="text-secondary small"><i class="ti ti-apps me-1"></i>${byProject(p.id)} herramientas</div></div></a></div>`).join('')}</div></div>
+      <div class="col-lg-5"><h3 class="mb-3">Herramientas recientes</h3><div class="card"><div class="list-group list-group-flush">
+        ${modules.length ? '' : '<div class="list-group-item text-secondary">Acá vas a ver tus formularios, agendas y votaciones.</div>'}
+        ${modules.slice(0, 6).map((m) => `<a class="list-group-item list-group-item-action d-flex align-items-center" href="#/m/${m.id}">${typeIcon(m.appProperties.type)}
+          <div class="flex-fill text-truncate ms-3"><div class="fw-medium text-truncate">${e(m.name)}</div><div class="text-secondary small">${G.TYPE_META[m.appProperties.type].label} · ${e(names[(m.parents || [])[0]] || '')}</div></div>${badge(m.appProperties.status)}</a>`).join('')}
+      </div></div></div></div>
+      <div class="modal modal-blur fade" id="new-project" tabindex="-1"><div class="modal-dialog modal-dialog-centered"><form class="modal-content" id="project-form">
+        <div class="modal-header"><h5 class="modal-title">Nuevo proyecto</h5><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button></div>
+        <div class="modal-body"><div class="mb-3"><label class="form-label required" for="pname">Nombre</label><input class="form-control" id="pname" name="name" maxlength="100" placeholder="Ej.: Inscripciones 2027" required>
+          <div class="form-hint">Se crea una carpeta con este nombre en tu Drive.</div></div>
+          <div><label class="form-label" for="pdesc">Descripción (opcional)</label><input class="form-control" id="pdesc" name="description" maxlength="500"></div></div>
+        <div class="modal-footer"><button type="button" class="btn btn-link link-secondary me-auto" data-bs-dismiss="modal">Cancelar</button><button class="btn btn-primary">Crear proyecto</button></div></form></div></div>`);
+    $('#project-form').onsubmit = async (ev) => {
+      ev.preventDefault(); busy(ev.submitter, true);
+      const fd = new FormData(ev.target), p = await D.createProject(String(fd.get('name')).trim(), String(fd.get('description')).trim());
+      $$('.modal-backdrop').forEach((b) => b.remove()); document.body.classList.remove('modal-open'); document.body.style.cssText = '';
+      go('#/p/' + p.id);
+    };
+  }
+
+  // ---------- Proyecto ----------
+  async function viewProject(id) {
+    const [project, modules] = await Promise.all([D.project(id), D.modules(id)]);
+    view.innerHTML = page(header('<a href="#/" class="text-reset">Proyectos</a>', e(project.name),
+      `<a href="${D.folderUrl(id)}" target="_blank" rel="noopener" class="btn"><i class="ti ti-brand-google-drive me-1"></i>Carpeta en Drive</a>`), `
+      <h3 class="mb-3">Agregar una herramienta</h3><div class="row row-cards mb-4">
+      ${Object.entries(G.TYPE_META).map(([type, meta]) => `<div class="col-sm-6 col-lg-3"><form class="card h-100" data-new="${type}"><div class="card-body d-flex flex-column">
+        <div class="d-flex align-items-center mb-3"><span class="avatar bg-primary-lt me-2"><i class="ti ti-${meta.icon} fs-2"></i></span><span class="fw-bold">${meta.label}</span></div>
+        <input class="form-control mb-2" name="title" maxlength="150" placeholder="Título" aria-label="Título de ${meta.label}" required>
+        <button class="btn btn-outline-primary mt-auto"><i class="ti ti-plus me-1"></i>Crear</button></div></form></div>`).join('')}
+      <div class="col-sm-6 col-lg-3"><form class="card h-100 bg-primary-lt" data-new="template"><div class="card-body d-flex flex-column">
+        <div class="d-flex align-items-center mb-2"><span class="avatar bg-primary text-primary-fg me-2"><i class="ti ti-template fs-2"></i></span><span class="fw-bold text-body">Plantilla: inscripciones</span></div>
+        <p class="small text-body mb-3">Agenda lista para confirmar inscripciones: 4 días, mañana y tarde, franjas de 15 minutos con 2 cupos (192 turnos).</p>
+        <button class="btn btn-primary mt-auto"><i class="ti ti-wand me-1"></i>Usar plantilla</button></div></form></div></div>
+      <h3 class="mb-3">Herramientas del proyecto</h3><div class="card">
+      ${modules.length ? `<div class="table-responsive"><table class="table table-vcenter card-table"><thead><tr><th>Herramienta</th><th>Estado</th><th class="w-1"></th></tr></thead><tbody>
+        ${modules.map((m) => `<tr><td><a href="#/m/${m.id}" class="d-flex align-items-center text-reset">${typeIcon(m.appProperties.type)}<span class="ms-3"><span class="fw-medium d-block">${e(m.name)}</span>
+          <span class="text-secondary small">${G.TYPE_META[m.appProperties.type].label}</span></span></a></td><td>${badge(m.appProperties.status)}</td><td><a href="#/m/${m.id}" class="btn btn-sm">Abrir</a></td></tr>`).join('')}</tbody></table></div>`
+      : '<div class="empty"><p class="empty-title">Este proyecto todavía está vacío</p><p class="empty-subtitle text-secondary">Creá un formulario, una agenda o una votación con las opciones de arriba.</p></div>'}</div>`);
+    $$('form[data-new]').forEach((form) => { form.onsubmit = async (ev) => {
+      ev.preventDefault(); busy(ev.submitter, true);
+      const kind = form.dataset.new;
+      const meta = kind === 'template' ? { type: 'turnos', title: TEMPLATE.title, description: TEMPLATE.description, status: 'draft', config: JSON.parse(JSON.stringify(TEMPLATE.config)) }
+        : { type: kind, title: String(new FormData(form).get('title')).trim(), description: '', status: 'draft', config: DEFAULTS[kind]() };
+      go(`#/m/${await D.createModule(id, meta)}/edit`);
+    }; });
+  }
+
+  // ---------- Herramienta ----------
+  async function loadModule(id) {
+    const mod = await D.module(id);
+    const [project, d] = await Promise.all([D.project(mod.projectId), dep()]);
+    return { ...mod, project, dep: d, url: d ? G.publicUrl(d, id) : null };
+  }
+  const modHeader = (m) => header(`<a href="#/" class="text-reset">Proyectos</a> / <a href="#/p/${m.project.id}" class="text-reset">${e(m.project.name)}</a>`,
+    `<span class="avatar avatar-sm bg-primary-lt me-2"><i class="ti ti-${G.TYPE_META[m.meta.type].icon}"></i></span>${e(m.meta.title)} <span class="ms-2">${badge(m.meta.status)}</span>`,
+    `<a href="${D.sheetUrl(m.id)}" target="_blank" rel="noopener" class="btn"><i class="ti ti-brand-google-drive me-1"></i>Ver en Drive</a>
+     ${m.meta.type === 'votacion' ? '' : '<button class="btn" id="csv"><i class="ti ti-download me-1"></i>CSV</button>'}
+     <a href="#/m/${m.id}/edit" class="btn"><i class="ti ti-settings me-1"></i>Configurar</a>`);
+  function shareCard(m) {
+    if (!m.dep) return `<div class="alert alert-info d-flex align-items-center"><i class="ti ti-plug fs-2 me-3"></i><div class="flex-fill">Para publicar y obtener el enlace y el código QR, primero instalá el conector (un paso único).</div><a class="btn btn-primary ms-3" href="#/conector">Instalar</a></div>`;
+    const st = m.meta.status, isVote = m.meta.type === 'votacion';
+    return `<div class="card mb-3"><div class="card-body"><div class="row g-3 align-items-center">
+      <div class="col-auto"><a href="#/m/${m.id}/cartel" class="qr-thumb d-block" title="Ver cartel con QR">${G.qrSvg(m.url)}</a></div>
+      <div class="col-md"><label class="form-label mb-1" for="share-url">Enlace para compartir</label><div class="input-group">
+        <input type="text" class="form-control font-monospace" value="${e(m.url)}" readonly id="share-url"><button class="btn" type="button" id="copy"><i class="ti ti-copy me-1"></i>Copiar</button>
+        <a class="btn" href="${e(m.url)}" target="_blank" rel="noopener"><i class="ti ti-external-link me-1"></i>Abrir</a></div>
+        <div class="btn-list mt-2"><a class="btn btn-sm" href="#/m/${m.id}/cartel"><i class="ti ti-qrcode me-1"></i>Cartel con QR para imprimir</a><button class="btn btn-sm" id="qr-dl"><i class="ti ti-download me-1"></i>Descargar QR</button></div>
+        ${st === 'draft' ? '<div class="form-hint">El enlace empieza a funcionar cuando publiques.</div>' : ''}</div>
+      ${isVote ? '' : `<div class="col-md-auto">${st === 'open' ? '<button class="btn btn-outline-danger" data-status="closed"><i class="ti ti-lock me-1"></i>Cerrar</button>'
+        : `<button class="btn btn-primary" data-status="open"><i class="ti ti-world-upload me-1"></i>${st === 'closed' ? 'Reabrir' : 'Publicar'}</button>`}</div>`}</div></div></div>`;
+  }
+  function bindShare(m, rows) {
+    const copy = $('#copy');
+    if (copy) copy.onclick = async () => { try { await navigator.clipboard.writeText(m.url); } catch { $('#share-url').select(); document.execCommand('copy'); }
+      const old = copy.innerHTML; copy.innerHTML = '<i class="ti ti-check me-1"></i>Copiado'; setTimeout(() => { copy.innerHTML = old; }, 1500); };
+    const dl = $('#qr-dl'); if (dl) dl.onclick = () => G.download(`QR - ${m.meta.title}.svg`, G.qrSvg(m.url).replace('<svg ', '<svg xmlns="http://www.w3.org/2000/svg" '), 'image/svg+xml');
+    const csv = $('#csv'); if (csv) csv.onclick = () => G.download(`${m.meta.title}.csv`, G.toCsv(rows), 'text/csv');
+    $$('[data-status]').forEach((b) => { b.onclick = async () => {
+      const to = b.dataset.status, c = m.meta.config;
+      if (to === 'open' && !(c.fields || []).length) { setFlash('danger', 'Agregá al menos un campo al formulario.'); return route(); }
+      if (to === 'open' && m.meta.type === 'turnos' && !G.turnosState(c).total) { setFlash('danger', 'Definí al menos un día y un horario de atención.'); return route(); }
+      busy(b, true);
+      await D.saveMeta(m.id, { ...m.meta, status: to });
+      setFlash('success', to === 'open' ? 'Publicado. Ya podés compartir el enlace.' : 'Cerrado. Ya no se reciben respuestas.');
+      route();
+    }; });
+  }
+  const table = (title, headers, data) => `<div class="card"><div class="card-header"><h3 class="card-title">${title}</h3><div class="card-actions text-secondary small">${data.length} en total</div></div>
+    ${data.length ? `<div class="table-responsive table-scroll"><table class="table table-vcenter card-table table-striped"><thead><tr>${headers.map((h) => `<th>${e(h)}</th>`).join('')}</tr></thead>
+      <tbody>${data.map((r) => `<tr>${headers.map((h, i) => `<td class="${i === 0 ? 'text-secondary text-nowrap' : ''}">${e(r[i] || '')}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`
+    : '<div class="empty"><div class="empty-icon"><i class="ti ti-inbox fs-1"></i></div><p class="empty-title">Todavía no hay respuestas</p><p class="empty-subtitle text-secondary">Cuando alguien complete el enlace, aparecerá acá y en tu hoja de Drive.</p></div>'}</div>`;
+
+  async function viewModule(id) {
+    const m = await loadModule(id), c = m.meta.config;
+    if (m.meta.type === 'votacion') return viewVote(m);
+    const rows = await D.readSheet(id, 'Respuestas'), headers = rows[0] || G.headers(m.meta.type, c), data = rows.slice(1);
+    let body;
+    if (m.meta.type === 'turnos') {
+      const taken = {}; data.forEach((r) => { const k = `${r[2]} ${r[3]}`; taken[k] = (taken[k] || 0) + 1; });
+      const s = G.turnosState(c, taken), pct = s.total ? Math.round((s.used / s.total) * 100) : 0;
+      data.sort((a, b) => `${a[2]} ${a[3]}`.localeCompare(`${b[2]} ${b[3]}`));
+      body = `<div class="row row-cards mb-3">${G.stat('Turnos reservados', s.used, `de ${s.total} disponibles`, pct)}${G.stat('Ocupación', pct + ' %')}${G.stat('Lugares libres', s.total - s.used)}
+        ${G.stat('Organización', s.days.length + (s.days.length === 1 ? ' día' : ' días'), `Franjas de ${c.slotMinutes} min · ${s.cap} ${s.cap === 1 ? 'cupo' : 'cupos'} por franja`)}</div>
+        ${s.total ? `<div class="row row-cards mb-3"><div class="col-lg-4"><div class="card h-100"><div class="card-header"><h3 class="card-title">Ocupación por día</h3></div><div class="card-body"><div class="hbars">
+          ${s.days.map((d) => `<div class="hbar-row" title="${e(d.label)}: ${d.used} reservados, ${d.total - d.used} libres"><div class="d-flex justify-content-between mb-1"><span class="fw-medium">${e(d.label)}</span><span><strong>${d.used}</strong><span class="text-secondary"> / ${d.total}</span></span></div>
+            <div class="hbar-track"><div class="hbar-fill" style="width:${d.total ? (d.used / d.total) * 100 : 0}%"></div></div></div>`).join('')}</div></div></div></div>
+          <div class="col-lg-8"><div class="card h-100"><div class="card-header"><h3 class="card-title">Mapa de la agenda</h3><div class="card-actions heat-legend small text-secondary"><span>Libre</span><i class="heat heat-0"></i><i class="heat heat-1"></i><i class="heat heat-2"></i><span>Completo</span></div></div>
+          <div class="card-body"><div class="table-responsive"><table class="heat-table"><thead><tr><th></th>${s.times.map((t) => `<th>${t.endsWith(':00') ? t.slice(0, 2) + ' h' : ''}</th>`).join('')}</tr></thead><tbody>
+          ${s.days.map((d) => `<tr><th class="text-nowrap pe-2">${e(d.short)}</th>${d.slots.map((x) => `<td><i class="heat heat-${x.used === 0 ? 0 : x.free === 0 ? 2 : 1}" title="${e(d.short)} ${x.time} · ${x.used} de ${s.cap} ocupados"></i></td>`).join('')}</tr>`).join('')}
+          </tbody></table></div></div></div></div></div>` : ''}
+        ${table('Reservas (ordenadas por día y hora)', headers, data)}`;
+    } else {
+      const perDay = {}; data.forEach((r) => { const d = String(r[0] || '').slice(0, 10); if (d) perDay[d] = (perDay[d] || 0) + 1; });
+      const series = Object.entries(perDay).sort().slice(-14), top = Math.max(1, ...series.map((x) => x[1])), last = data[data.length - 1];
+      body = `<div class="row row-cards mb-3">${G.stat('Respuestas', data.length)}${G.stat('Último día con actividad', series.length ? series[series.length - 1][1] : 0, series.length ? G.dayLabel(series[series.length - 1][0]) : '')}
+        ${G.stat('Campos del formulario', (c.fields || []).length)}${G.stat('Última respuesta', last ? String(last[0]).slice(11) : '—', last ? G.dayLabel(String(last[0]).slice(0, 10)) : 'Todavía sin respuestas')}</div>
+        ${series.length ? `<div class="card mb-3"><div class="card-header"><h3 class="card-title">Respuestas por día</h3></div><div class="card-body"><div class="vbars" role="img" aria-label="Respuestas por día">
+          ${series.map(([d, n]) => `<div class="vbar" title="${e(G.dayLabel(d))}: ${n}"><div class="vbar-value">${n}</div><div class="vbar-col"><div class="vbar-fill" style="height:${(n / top) * 100}%"></div></div><div class="vbar-label">${e(G.dayLabel(d, false))}</div></div>`).join('')}</div></div></div>` : ''}
+        ${table('Respuestas', headers, data.slice().reverse())}`;
+    }
+    view.innerHTML = page(modHeader(m), shareCard(m) + body);
+    bindShare(m, rows);
+  }
+
+  // ---------- Votación ----------
+  async function viewVote(m) {
+    const c = m.meta.config, st = m.meta.status;
+    const padron = (await D.readSheet(m.id, 'Padrón')).slice(1).filter((r) => r[0]);
+    let info = null, infoError = null;
+    if (m.dep && st !== 'draft') { try { info = await G.script(m.dep, { a: 'info', m: m.id }); } catch (err) { infoError = err.message; } }
+    const voted = info ? info.vote.voted : 0, total = padron.length, pct = total ? Math.round((voted / total) * 100) : 0;
+    const ready = c.question && (c.options || []).length >= 2, step = (ok) => `<i class="ti ti-${ok ? 'circle-check text-green' : 'circle-dashed text-secondary'} fs-2 me-3"></i>`;
+    let main;
+    if (st === 'draft') {
+      main = `<div class="card mb-3"><div class="card-header"><h3 class="card-title">Pasos para abrir la votación</h3></div><div class="list-group list-group-flush">
+        <div class="list-group-item d-flex align-items-center">${step(ready)}<div class="flex-fill"><div class="fw-medium">1. Pregunta y opciones</div><div class="text-secondary small">${ready ? `${e(c.question)} (${c.options.length} opciones)` : 'Definí la pregunta y al menos dos opciones.'}</div></div><a class="btn btn-sm" href="#/m/${m.id}/edit">Configurar</a></div>
+        <div class="list-group-item d-flex align-items-center">${step(total)}<div class="flex-fill"><div class="fw-medium">2. Padrón de habilitados</div><div class="text-secondary small">${total ? `${total} correos cargados.` : 'Subí la lista de correos que pueden votar.'}</div></div></div>
+        <div class="list-group-item d-flex align-items-center">${step(m.dep)}<div class="flex-fill"><div class="fw-medium">3. Conector instalado</div><div class="text-secondary small">${m.dep ? 'Los códigos de verificación se envían desde tu cuenta de Google.' : 'Necesario para enviar los códigos y recibir los votos.'}</div></div>${m.dep ? '' : '<a class="btn btn-sm btn-primary" href="#/conector">Instalar</a>'}</div>
+        <div class="list-group-item"><button class="btn btn-primary" id="vote-open" ${ready && total && m.dep ? '' : 'disabled'}><i class="ti ti-player-play me-1"></i>Abrir la votación</button>
+          <span class="text-secondary small ms-2">Al abrir, ya no se pueden cambiar las opciones ni el padrón.</span></div></div></div>
+        <form class="card" id="padron-form"><div class="card-header"><h3 class="card-title">Padrón de habilitados</h3></div><div class="card-body">
+          <label class="form-label" for="padron-file">Subí un archivo CSV o de texto</label><input class="form-control mb-3" type="file" id="padron-file" accept=".csv,.txt,text/csv,text/plain">
+          <label class="form-label" for="padron">…o pegá los correos acá</label><textarea class="form-control font-monospace" id="padron" rows="6" placeholder="ana@ejemplo.com&#10;juan@ejemplo.com" required></textarea>
+          <div class="form-hint">Tomamos todos los correos que encontremos, sin importar las demás columnas. Cargar un padrón nuevo reemplaza el anterior. La lista queda en tu Drive.</div></div>
+          <div class="card-footer text-end"><button class="btn btn-primary"><i class="ti ti-upload me-1"></i>${total ? 'Reemplazar padrón' : 'Cargar padrón'}</button></div></form>`;
+    } else if (st === 'open') {
+      main = `<div class="card mb-3"><div class="card-status-top bg-green"></div><div class="card-body"><h3 class="card-title"><i class="ti ti-live-photo text-green me-1"></i>Votación en curso</h3>
+        <p class="text-secondary">Los resultados se muestran recién al cierre, para no influir en quienes aún no votaron y para proteger el secreto cuando hay pocos votos.</p>
+        ${infoError ? `<div class="alert alert-warning">No pudimos consultar la participación: ${e(infoError)}</div>` : `<div class="progress progress-lg mb-1"><div class="progress-bar" style="width:${pct}%"></div></div><div class="text-secondary small">Votaron ${voted} de ${total}</div>`}</div></div>
+        <form class="card" id="close-form"><div class="card-body"><h3 class="card-title">Cerrar la votación</h3><p class="text-secondary">El cierre es definitivo: se cuentan los votos, se publican los resultados en el enlace y se guardan en tu Drive.</p>
+          <div class="row g-2"><div class="col"><input class="form-control" id="close-confirm" placeholder="Escribí CERRAR para confirmar" aria-label="Confirmación de cierre" autocomplete="off" required></div>
+          <div class="col-auto"><button class="btn btn-danger"><i class="ti ti-lock me-1"></i>Cerrar y contar</button></div></div></div></form>`;
+    } else {
+      const res = info && info.results ? G.tally(c, info.results) : null;
+      main = `<div class="card"><div class="card-header"><h3 class="card-title">Resultados</h3></div><div class="card-body"><h4>${e(c.question)}</h4>
+        ${res ? `<p class="text-secondary">Votos emitidos: <strong>${res.total}</strong> de ${total} habilitados.</p>${G.resultsHtml(res)}` : `<div class="alert alert-warning mb-0">No pudimos leer los resultados: ${e(infoError || 'falta el conector')}</div>`}</div></div>`;
+    }
+    view.innerHTML = page(modHeader(m), `${shareCard(m)}<div class="row row-cards mb-3">${G.stat('Habilitados en el padrón', total)}${G.stat('Ya votaron', voted, '', pct)}${G.stat('Participación', pct + ' %')}
+      ${G.stat('Opciones', (c.options || []).length, c.allowBlank ? 'Más voto en blanco' : 'Sin voto en blanco')}</div>
+      <div class="row row-cards"><div class="col-lg-7">${main}</div><div class="col-lg-5"><div class="card"><div class="card-header"><h3 class="card-title"><i class="ti ti-shield-lock me-1"></i>Cómo se protege el voto</h3></div><div class="card-body"><ul class="list-unstyled space-y mb-0">
+      ${['Solo votan los correos del padrón, y cada uno una única vez.', 'Cada persona valida su correo con un código de un solo uso que vence en 10 minutos.', 'El voto se confirma dos veces antes de emitirse y después no se puede cambiar.',
+        'No se guarda ningún registro voto por voto: solo el total de cada opción y una huella de los correos que ya votaron, sin fechas.', 'En tu Drive no se anota quién votó ni qué votó cada persona.', 'Los resultados se conocen recién al cierre, que es definitivo.']
+        .map((t) => `<li class="d-flex"><i class="ti ti-check text-green me-2 mt-1"></i><span>${t}</span></li>`).join('')}</ul></div></div></div></div>`);
+    bindShare(m, []);
+    const file = $('#padron-file'); if (file) file.onchange = async () => { if (file.files[0]) $('#padron').value = await file.files[0].text(); };
+    const pf = $('#padron-form'); if (pf) pf.onsubmit = async (ev) => {
+      ev.preventDefault();
+      const emails = [...new Set(($('#padron').value.toLowerCase().match(/[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/g) || []))];
+      if (!emails.length) { setFlash('danger', 'No se encontró ningún correo en el padrón.'); return route(); }
+      busy(ev.submitter, true);
+      await D.writeSheet(m.id, 'Padrón', [['Correo habilitado'], ...emails.map((x) => [x])]);
+      setFlash('success', `Padrón cargado: ${emails.length} personas habilitadas.`); route();
+    };
+    const vo = $('#vote-open'); if (vo) vo.onclick = async () => { busy(vo, true); await D.saveMeta(m.id, { ...m.meta, status: 'open' }); setFlash('success', 'Votación abierta. Ya podés compartir el enlace.'); route(); };
+    const cf = $('#close-form'); if (cf) cf.onsubmit = async (ev) => {
+      ev.preventDefault();
+      if ($('#close-confirm').value.trim() !== 'CERRAR') { setFlash('danger', 'Para cerrar la votación escribí CERRAR en el cuadro de confirmación.'); return route(); }
+      busy(ev.submitter, true);
+      await D.saveMeta(m.id, { ...m.meta, status: 'closed' });
+      const fin = await G.script(m.dep, { a: 'info', m: m.id }), t = G.tally(c, fin.results || {});
+      try { await D.addSheet(m.id, 'Resultados'); } catch { /* ya existía */ }
+      await D.writeSheet(m.id, 'Resultados', [['Votación', m.meta.title], ['Pregunta', c.question], ['Cierre', new Date().toLocaleString('es-UY')], ['Habilitados', total], ['Votos emitidos', t.total], [],
+        ['Opción', 'Votos', '%'], ...t.rows.map((x) => [x.option, x.votes, x.pct])]);
+      setFlash('success', 'Votación cerrada. Los resultados quedaron guardados en tu Drive.'); route();
+    };
+  }
+
+  // ---------- Configurar ----------
+  async function viewEdit(id) {
+    const m = await loadModule(id), c = m.meta.config, type = m.meta.type;
+    const answered = type === 'votacion' ? 0 : (await D.readSheet(id, 'Respuestas')).length - 1;
+    const locked = m.meta.status !== 'draft' || answered > 0, dis = locked ? 'disabled' : '';
+    const item = (inner) => `<div class="input-group mb-2" data-item>${inner}<button type="button" class="btn btn-icon" data-remove aria-label="Quitar"><i class="ti ti-x"></i></button></div>`;
+    const turnos = type !== 'turnos' ? '' : `<div class="card mb-3"><div class="card-header"><h3 class="card-title">Días y horarios</h3></div><div class="card-body"><fieldset ${dis}>
+      <label class="form-label">Días de atención</label><div data-list>${(c.dates.length ? c.dates : ['']).map((d) => item(`<input class="form-control" type="date" name="dates" value="${e(d)}" aria-label="Día">`)).join('')}
+        <button type="button" class="btn btn-sm mb-3" data-add><i class="ti ti-plus me-1"></i>Agregar día</button></div>
+      <label class="form-label">Horarios de atención</label><div data-list>${(c.ranges.length ? c.ranges : [{ from: '', to: '' }]).map((x) => item(`<input class="form-control" type="time" name="range_from" value="${e(x.from)}" aria-label="Desde"><span class="input-group-text">a</span><input class="form-control" type="time" name="range_to" value="${e(x.to)}" aria-label="Hasta">`)).join('')}
+        <button type="button" class="btn btn-sm mb-3" data-add><i class="ti ti-plus me-1"></i>Agregar horario</button></div>
+      <div class="row g-2"><div class="col"><label class="form-label" for="slotMinutes">Duración de cada turno</label><div class="input-group"><input class="form-control" type="number" id="slotMinutes" name="slotMinutes" min="5" max="480" step="5" value="${e(c.slotMinutes)}"><span class="input-group-text">min</span></div></div>
+        <div class="col"><label class="form-label" for="capacity">Cupos por franja</label><input class="form-control" type="number" id="capacity" name="capacity" min="1" max="500" value="${e(c.capacity)}"><div class="form-hint">Personas atendidas a la vez.</div></div></div></fieldset></div></div>
+      <div class="card"><div class="card-header"><h3 class="card-title">Información para quien reserva</h3></div><div class="card-body">
+        <div class="mb-3"><label class="form-label" for="info">Aviso importante</label><textarea class="form-control" id="info" name="info" rows="4">${e(c.info)}</textarea></div>
+        <div class="mb-3"><label class="form-label" for="docs">Qué tienen que llevar (un ítem por línea)</label><textarea class="form-control" id="docs" name="docs" rows="5">${e((c.docs || []).join('\n'))}</textarea></div>
+        <label class="form-label">Archivos para descargar</label><div data-list>${((c.links || []).length ? c.links : [{ label: '', url: '' }]).map((l) => item(`<input class="form-control" name="link_label" value="${e(l.label)}" placeholder="Nombre (ej.: Ficha de salud)" aria-label="Nombre del archivo"><input class="form-control" name="link_url" value="${e(l.url)}" placeholder="https://…" aria-label="Enlace">`)).join('')}
+          <button type="button" class="btn btn-sm" data-add><i class="ti ti-plus me-1"></i>Agregar archivo</button></div><div class="form-hint">Pegá el enlace para compartir del archivo (por ejemplo, de Drive).</div></div></div>`;
+    const ballot = type !== 'votacion' ? '' : `<div class="card"><div class="card-header"><h3 class="card-title">Boleta</h3></div><div class="card-body"><fieldset ${dis}>
+      <div class="mb-3"><label class="form-label required" for="question">Pregunta</label><input class="form-control" id="question" name="question" value="${e(c.question)}" maxlength="300" placeholder="Ej.: ¿Quién debe integrar la comisión directiva?"></div>
+      <div class="mb-3"><label class="form-label required" for="options">Opciones (una por línea)</label><textarea class="form-control" id="options" name="options" rows="5" placeholder="Lista A&#10;Lista B">${e((c.options || []).join('\n'))}</textarea></div>
+      <label class="form-check mb-0"><input class="form-check-input" type="checkbox" name="allowBlank" value="1" ${c.allowBlank ? 'checked' : ''}><span class="form-check-label">Permitir voto en blanco</span></label></fieldset></div></div>`;
+    view.innerHTML = page(header(`<a href="#/p/${m.project.id}" class="text-reset">${e(m.project.name)}</a> / <a href="#/m/${id}" class="text-reset">${e(m.meta.title)}</a>`, `Configurar ${G.TYPE_META[type].label.toLowerCase()}`), `
+      <form id="edit-form" class="row row-cards">
+      ${locked ? `<div class="col-12"><div class="alert alert-info mb-0"><i class="ti ti-lock me-1"></i>${type === 'votacion' ? 'La votación ya fue abierta: la pregunta y las opciones no se pueden cambiar.' : 'Ya está publicado o tiene respuestas: los campos y horarios quedan fijos para no desordenar la hoja de Drive. Podés cambiar los textos.'}</div></div>` : ''}
+      <div class="col-lg-${type === 'votacion' ? 12 : 5}"><div class="card mb-3"><div class="card-header"><h3 class="card-title">Presentación</h3></div><div class="card-body">
+        <div class="mb-3"><label class="form-label required" for="title">Título</label><input class="form-control" id="title" name="title" value="${e(m.meta.title)}" maxlength="150" required></div>
+        <div><label class="form-label" for="description">Descripción</label><textarea class="form-control" id="description" name="description" rows="3" maxlength="1000">${e(m.meta.description)}</textarea><div class="form-hint">Se muestra arriba de la página pública.</div></div></div></div>${ballot}${turnos}</div>
+      ${type === 'votacion' ? '' : `<div class="col-lg-7"><div class="card"><div class="card-header"><h3 class="card-title">Campos del formulario</h3></div><div class="card-body"><div id="fields"></div>
+        ${locked ? '' : '<button type="button" class="btn" id="add-field"><i class="ti ti-plus me-1"></i>Agregar campo</button>'}<div class="form-hint mt-2">Cada campo es una columna en tu hoja de Drive.</div></div></div></div>`}
+      <div class="col-12 d-flex justify-content-end gap-2"><a href="#/m/${id}" class="btn btn-link link-secondary">Cancelar</a><button class="btn btn-primary"><i class="ti ti-device-floppy me-1"></i>Guardar</button></div></form>`);
+
+    // Listas repetibles (días, horarios, archivos)
+    $$('[data-list]').forEach((list) => { list.onclick = (ev) => {
+      const rm = ev.target.closest('[data-remove]'), add = ev.target.closest('[data-add]');
+      if (rm) { const items = $$('[data-item]', list), it = rm.closest('[data-item]'); if (items.length > 1) it.remove(); else $$('input', it).forEach((i) => { i.value = ''; }); }
+      else if (add) { const clone = $$('[data-item]', list).pop().cloneNode(true); $$('input', clone).forEach((i) => { i.value = ''; }); add.before(clone); $('input', clone).focus(); }
+    }; });
+    // Constructor de campos
+    const fields = JSON.parse(JSON.stringify(c.fields || [])), box = $('#fields');
+    const renderFields = () => {
+      box.innerHTML = fields.map((f, i) => `<div class="field-row" data-i="${i}"><div class="row g-2 align-items-center">
+        <div class="col-12"><input class="form-control" data-k="label" value="${e(f.label)}" placeholder="Pregunta o dato a pedir" aria-label="Nombre del campo" ${dis}></div>
+        <div class="col"><select class="form-select" data-k="type" aria-label="Tipo de campo" ${dis}>${Object.entries(G.FIELD_TYPES).map(([k, v]) => `<option value="${k}" ${k === f.type ? 'selected' : ''}>${v}</option>`).join('')}</select></div>
+        <div class="col-auto"><label class="form-check mb-0"><input class="form-check-input" type="checkbox" data-k="required" ${f.required ? 'checked' : ''} ${dis}><span class="form-check-label">Obligatorio</span></label></div>
+        <div class="col-auto btn-list flex-nowrap">${[['arrow-up', 'Subir', 'up', i === 0], ['arrow-down', 'Bajar', 'down', i === fields.length - 1], ['trash', 'Quitar campo', 'del', false]]
+          .map(([icon, t, act, off]) => `<button type="button" class="btn btn-icon btn-sm" data-act="${act}" title="${t}" aria-label="${t}" ${off || locked ? 'disabled' : ''}><i class="ti ti-${icon}"></i></button>`).join('')}</div></div>
+        ${f.type === 'select' || f.type === 'radio' ? `<textarea class="form-control mt-2" rows="3" data-k="options" placeholder="Opciones, una por línea" aria-label="Opciones" ${dis}>${e((f.options || []).join('\n'))}</textarea>` : ''}</div>`).join('');
+    };
+    if (box) {
+      renderFields();
+      box.oninput = (ev) => { const row = ev.target.closest('[data-i]'), k = ev.target.dataset.k; if (!row || !k) return; const f = fields[row.dataset.i];
+        if (k === 'required') f.required = ev.target.checked; else if (k === 'options') f.options = ev.target.value.split('\n').map((s) => s.trim()).filter(Boolean); else f[k] = ev.target.value;
+        if (k === 'type') renderFields(); };
+      box.onclick = (ev) => { const b = ev.target.closest('[data-act]'); if (!b) return; const i = Number(b.closest('[data-i]').dataset.i), a = b.dataset.act;
+        if (a === 'del') fields.splice(i, 1); else { const j = a === 'up' ? i - 1 : i + 1; [fields[i], fields[j]] = [fields[j], fields[i]]; } renderFields(); };
+      const add = $('#add-field'); if (add) add.onclick = () => { fields.push({ label: '', type: 'text', required: false, options: [] }); renderFields(); $$('[data-k=label]', box).pop().focus(); };
+    }
+    $('#edit-form').onsubmit = async (ev) => {
+      ev.preventDefault(); busy(ev.submitter, true);
+      const fd = new FormData(ev.target), s = (k, max = 2000) => String(fd.get(k) || '').trim().slice(0, max), lines = (k) => s(k, 5000).split('\n').map((x) => x.trim()).filter(Boolean);
+      const meta = { ...m.meta, title: s('title', 150) || m.meta.title, description: s('description', 1000), config: { ...c } }, n = meta.config;
+      if (type === 'votacion') { if (!locked) { n.question = s('question', 300); n.options = [...new Set(lines('options'))].slice(0, 50); n.allowBlank = Boolean(fd.get('allowBlank')); } }
+      else {
+        if (!locked) n.fields = fields.filter((f) => f.label.trim()).slice(0, 40).map((f, i) => ({ id: 'c' + (i + 1), label: f.label.trim().slice(0, 200), type: G.FIELD_TYPES[f.type] ? f.type : 'text', required: Boolean(f.required), options: (f.options || []).slice(0, 50) }));
+        if (type === 'turnos') {
+          n.info = s('info', 3000); n.docs = lines('docs');
+          const urls = fd.getAll('link_url');
+          n.links = fd.getAll('link_label').map((label, i) => ({ label: String(label).trim(), url: String(urls[i] || '').trim() })).filter((l) => l.label && /^https?:\/\//.test(l.url));
+          if (!locked) {
+            n.dates = [...new Set(fd.getAll('dates').filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d)))].sort();
+            const to = fd.getAll('range_to');
+            n.ranges = fd.getAll('range_from').map((from, i) => ({ from, to: to[i] })).filter((x) => /^\d{2}:\d{2}$/.test(x.from) && /^\d{2}:\d{2}$/.test(x.to || '') && x.from < x.to);
+            n.slotMinutes = Math.min(480, Math.max(5, parseInt(fd.get('slotMinutes'), 10) || 15)); n.capacity = Math.min(500, Math.max(1, parseInt(fd.get('capacity'), 10) || 1));
+          }
+        }
+      }
+      await D.saveMeta(id, meta, !locked);
+      setFlash('success', 'Cambios guardados.'); go('#/m/' + id);
+    };
+  }
+
+  // ---------- Cartel con QR ----------
+  async function viewPoster(id) {
+    const m = await loadModule(id);
+    if (!m.url) return go('#/conector');
+    view.innerHTML = `<div class="container container-tight py-4"><div class="text-center mb-3 d-print-none"><a class="btn" href="#/m/${id}"><i class="ti ti-arrow-left me-1"></i>Volver</a>
+      <button class="btn btn-primary" id="print"><i class="ti ti-printer me-1"></i>Imprimir</button></div>
+      <div class="card card-md"><div class="card-body text-center py-5"><h1 class="display-6 mb-2">${e(m.meta.title)}</h1>${m.meta.description ? `<p class="fs-3 text-secondary pre-line">${e(m.meta.description)}</p>` : ''}
+      <div class="qr-poster mx-auto my-3" style="max-width:20rem">${G.qrSvg(m.url)}</div><p class="fs-3 mb-0">Escaneá el código con la cámara de tu celular</p></div></div></div>`;
+    $('#print').onclick = () => window.print();
+  }
+
+  // ---------- Conector ----------
+  async function viewConnector() {
+    const d = await dep();
+    let code = '';
+    try { code = await (await fetch('../apps-script/Code.gs')).text(); } catch { code = 'No se pudo cargar el código. Está en apps-script/Code.gs del repositorio.'; }
+    view.innerHTML = page(header('<a href="#/" class="text-reset">Panel</a>', 'Conector'), `<div class="row row-cards"><div class="col-lg-7"><div class="card"><div class="card-body">
+      <p>El conector es un pequeño programa que se instala <strong>una sola vez en tu cuenta de Google</strong>. Recibe lo que envían las personas que usan tus enlaces (que no inician sesión) y lo guarda en tu Drive. Solo toca los archivos de la carpeta «${e(G.cfg.ROOT_FOLDER)}».</p>
+      <ol class="setup-steps"><li>Abrí <a href="https://script.google.com/home/projects/create" target="_blank" rel="noopener">script.google.com</a> y creá un proyecto nuevo. Ponele de nombre «Gestionado».</li>
+        <li>Borrá lo que aparece en el editor y pegá este código:<textarea class="form-control code-box mt-2" id="gs-code" readonly>${e(code)}</textarea>
+          <button class="btn btn-sm mt-2" id="copy-code"><i class="ti ti-copy me-1"></i>Copiar código</button></li>
+        <li>Arriba a la derecha: <strong>Implementar → Nueva implementación</strong>. En el engranaje elegí <strong>Aplicación web</strong>.</li>
+        <li>Elegí <strong>Ejecutar como: Yo</strong> y <strong>Quién tiene acceso: Cualquier usuario</strong>. Tocá <strong>Implementar</strong>.</li>
+        <li>Google te va a pedir autorización. Si aparece «Google no verificó esta aplicación», elegí <strong>Configuración avanzada → Ir a Gestionado</strong>: es tu propio programa, en tu propia cuenta.</li>
+        <li>Copiá la <strong>URL de la aplicación web</strong> (termina en <code>/exec</code>) y pegala acá:</li></ol>
+      <form id="dep-form"><div class="input-group"><input class="form-control font-monospace" id="dep-url" placeholder="https://script.google.com/macros/s/…/exec" value="${d ? e(G.scriptUrl(d)) : ''}" required>
+        <button class="btn btn-primary">Verificar y guardar</button></div><div id="dep-msg" class="mt-2"></div></form></div></div></div>
+      <div class="col-lg-5"><div class="card"><div class="card-body"><h3 class="card-title">Estado</h3>
+        <p>${d ? '<span class="badge bg-green-lt">Activo</span> El conector está instalado.' : '<span class="badge bg-secondary-lt">Pendiente</span> Todavía no instalaste el conector.'}</p>
+        <h3 class="card-title mt-4">Para tener en cuenta</h3><ul class="mb-0"><li>Los códigos de verificación de las votaciones se envían desde tu cuenta de Google, que tiene un tope diario de correos (unos 100 por día en cuentas gratuitas y 1.500 en Google Workspace).</li>
+        <li>Si tu cuenta es de una institución y no te deja elegir «Cualquier usuario», el administrador lo tiene bloqueado: usá una cuenta personal de Gmail.</li>
+        <li>Si más adelante publicamos una versión nueva del conector, vas a tener que pegar el código nuevo y elegir <strong>Implementar → Administrar implementaciones → Editar → Versión nueva</strong>.</li></ul></div></div></div></div>`);
+    $('#copy-code').onclick = async (ev) => { try { await navigator.clipboard.writeText(code); } catch { $('#gs-code').select(); document.execCommand('copy'); } ev.currentTarget.innerHTML = '<i class="ti ti-check me-1"></i>Copiado'; };
+    $('#dep-form').onsubmit = async (ev) => {
+      ev.preventDefault();
+      const id = G.parseDep($('#dep-url').value), msg = $('#dep-msg');
+      if (!id) { msg.innerHTML = '<div class="text-danger">Esa no parece la URL de la aplicación web. Tiene que terminar en /exec.</div>'; return; }
+      busy(ev.submitter, true);
+      try { const r = await G.script(id, { a: 'ping' }); if (!r.gestionado) throw new Error('La URL respondió, pero no es el conector de Gestionado.');
+        await D.saveSettings({ dep: id }); setFlash('success', 'Conector verificado y guardado.'); go('#/'); }
+      catch (err) { busy(ev.submitter, false); msg.innerHTML = `<div class="text-danger">No pudimos verificar el conector: ${e(err.message)} Revisá que el acceso sea «Cualquier usuario».</div>`; }
+    };
+  }
+
+  // ---------- Rutas ----------
+  async function route() {
+    if (!G.auth.connected()) {
+      if (G.auth.configured() && G.auth.remembered()) { loading(); await G.auth.connect(false); }
+      renderUser();
+      if (!G.auth.connected()) return viewLogin(false);
+    }
+    const parts = location.hash.replace(/^#\/?/, '').split('/').filter(Boolean);
+    loading();
+    try {
+      if (!parts.length) await viewDashboard();
+      else if (parts[0] === 'p' && parts[1]) await viewProject(parts[1]);
+      else if (parts[0] === 'm' && parts[2] === 'edit') await viewEdit(parts[1]);
+      else if (parts[0] === 'm' && parts[2] === 'cartel') await viewPoster(parts[1]);
+      else if (parts[0] === 'm' && parts[1]) await viewModule(parts[1]);
+      else if (parts[0] === 'conector') await viewConnector();
+      else go('#/');
+    } catch (err) {
+      if (err.auth) { renderUser(); return viewLogin(false); }
+      console.error(err);
+      view.innerHTML = `<div class="container container-tight py-5">${G.message('alert-triangle', 'danger', 'Algo salió mal', err.message || 'Probá de nuevo en unos minutos.')}<div class="text-center mt-3"><a class="btn" href="#/">Volver al panel</a></div></div>`;
+    }
+    window.scrollTo(0, 0);
+  }
+  window.addEventListener('hashchange', route);
+  route();
+})();
