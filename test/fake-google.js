@@ -9,6 +9,7 @@ function createFake() {
   const files = new Map(); // id -> { id, name, mimeType, parents, description, appProperties, sheets: {nombre: filas} }
   const mails = [], props = new Map(), cacheStore = new Map();
   let seq = 0;
+  const CONNECTOR = 'conector@example.com';
   const newId = () => 'fake' + String(++seq).padStart(4, '0') + crypto.randomBytes(12).toString('hex');
   const FOLDER = 'application/vnd.google-apps.folder', SHEET = 'application/vnd.google-apps.spreadsheet';
 
@@ -24,11 +25,8 @@ function createFake() {
   });
   const globals = {
     console: { error() {}, log() {} },
-    SpreadsheetApp: { openById: (id) => { const f = files.get(id); if (!f || !f.sheets) throw new Error('no existe'); return { getSheetByName: (n) => (f.sheets[n] ? sheetApi(f.sheets[n]) : null) }; } },
-    DriveApp: { getFileById: (id) => { const f = files.get(id); if (!f) throw new Error('no existe');
-      const wrap = (x) => ({ getName: () => x.name, getParents: () => { const ps = (x.parents || []).map((p) => files.get(p)).filter(Boolean); let i = 0; return { hasNext: () => i < ps.length, next: () => wrap(ps[i++]) }; } });
-      return wrap(f); } },
-    PropertiesService: { getScriptProperties: () => ({ getProperty: (k) => (props.has(k) ? props.get(k) : null), setProperty: (k, v) => { props.set(k, String(v)); } }) },
+    SpreadsheetApp: { openById: (id) => { const f = files.get(id); if (!f || !f.sheets || !(f.shared || []).includes(CONNECTOR)) throw new Error('sin acceso'); return { getSheetByName: (n) => (f.sheets[n] ? sheetApi(f.sheets[n]) : null) }; } },
+    PropertiesService: { getScriptProperties: () => ({ getProperty: (k) => (props.has(k) ? props.get(k) : null), setProperty: (k, v) => { props.set(k, String(v)); }, deleteProperty: (k) => { props.delete(k); } }) },
     CacheService: { getScriptCache: () => ({ get: (k) => (cacheStore.has(k) ? cacheStore.get(k) : null), put: (k, v) => { cacheStore.set(k, String(v)); }, remove: (k) => { cacheStore.delete(k); } }) },
     LockService: { getScriptLock: () => ({ waitLock() {}, releaseLock() {} }) },
     MailApp: { sendEmail: (to, subject, body) => { mails.push({ to, subject, body }); } },
@@ -64,6 +62,11 @@ function createFake() {
       files.set(f.id, f);
       return pub(f);
     }
+    if ((m = p.match(/^\/drive\/v3\/files\/([^/]+)\/permissions$/))) {
+      const f = files.get(m[1]); if (!f) return { error: { code: 404, message: 'No encontrado' } };
+      f.shared = [...new Set([...(f.shared || []), body.emailAddress])];
+      return { id: 'perm' };
+    }
     if ((m = p.match(/^\/drive\/v3\/files\/([^/]+)$/))) {
       const f = files.get(m[1]); if (!f) return { error: { code: 404, message: 'No encontrado' } };
       if (method === 'PATCH') { if (body.name) f.name = body.name; if (body.description != null) f.description = body.description; Object.assign(f.appProperties, body.appProperties || {}); }
@@ -86,6 +89,6 @@ function createFake() {
     }
     return { error: { code: 404, message: 'Ruta no simulada: ' + method + ' ' + p } };
   }
-  return { files, mails, props, cacheStore, script, rest, FOLDER, SHEET };
+  return { files, mails, props, cacheStore, script, rest, FOLDER, SHEET, CONNECTOR };
 }
 module.exports = { createFake };

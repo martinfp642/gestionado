@@ -94,5 +94,6 @@
     if (!j.ok) throw Object.assign(new Error(j.error || 'No pudimos completar la operación.'), { fields: j.fields || null });
     return j;
   };
-  G.publicUrl = (dep, id) => new URL(`../r/?d=${dep}&m=${id}`, location.href).href;
+  G.connector = () => G.parseDep(G.cfg.CONNECTOR_URL) || null;
+  G.publicUrl = (id) => new URL(`../r/?m=${id}`, location.href).href;
 })();

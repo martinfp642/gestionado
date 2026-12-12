@@ -8,10 +8,11 @@ y cada organizador guarda sus datos en **su propio Google Drive**, dentro de la 
 | Quién | Qué hace | Con qué se conecta |
 |---|---|---|
 | Organizador | Inicia sesión con Google en `/app/`, crea proyectos y herramientas, ve los resultados | Su navegador habla directo con Google Drive y Sheets (permiso `drive.file`: solo los archivos que crea Gestionado) |
-| Público | Abre un enlace o QR (`/r/?d=…&m=…`) y completa. **No necesita cuenta ni iniciar sesión** | El «conector»: un Google Apps Script instalado en la cuenta del organizador, que escribe en su Drive |
+| Público | Abre un enlace o QR (`/r/?m=…`) y completa. **No necesita cuenta ni iniciar sesión** | El «conector» central de Gestionado (un Google Apps Script), que escribe en la hoja del organizador |
 
 Cada herramienta es una hoja de cálculo en el Drive del organizador: la hoja visible (`Respuestas` o `Padrón`) y una hoja oculta
-`_gestionado` con su configuración.
+`_gestionado` con su configuración. Al crearla, el panel la comparte automáticamente con la cuenta del conector:
+el organizador no instala ni configura nada.
 
 ## Puesta en marcha (una sola vez, la hace el dueño del sitio)
 
@@ -30,9 +31,18 @@ Cada herramienta es una hoja de cálculo en el Drive del organizador: la hoja vi
    agregá tu dominio (ej. `https://tudominio.com`) y, para probar, `http://localhost:3000`.
 5. Copiá el **ID de cliente** y pegalo en `assets/config.js` (`GOOGLE_CLIENT_ID`). Es público por diseño; **nunca** pongas el *client secret*.
 
-### 3. El conector (lo hace cada organizador, guiado desde el panel)
-El panel muestra los pasos en **Conector**: crear un proyecto en script.google.com, pegar `apps-script/Code.gs`,
-**Implementar → Aplicación web** («Ejecutar como: Yo», «Acceso: Cualquier usuario») y pegar la URL en el panel.
+### 3. El conector central (una sola vez)
+Conviene usar una **cuenta de Google dedicada** (por ejemplo `gestionado.servicio@gmail.com`), no la personal:
+esa cuenta va a tener acceso de edición a las hojas que los organizadores publiquen, y desde ella salen los correos con códigos de votación.
+
+1. Con esa cuenta, abrí [script.google.com](https://script.google.com/home/projects/create) y creá un proyecto «Gestionado».
+2. Borrá el contenido del editor y pegá el de [`apps-script/Code.gs`](apps-script/Code.gs).
+3. **Implementar → Nueva implementación → Aplicación web**: «Ejecutar como: Yo», «Quién tiene acceso: Cualquier usuario». Autorizá los permisos
+   (si aparece «Google no verificó esta aplicación»: Configuración avanzada → Ir a Gestionado).
+4. Copiá la URL que termina en `/exec` y pegala en `assets/config.js` (`CONNECTOR_URL`), junto con el correo de esa cuenta (`CONNECTOR_EMAIL`).
+
+Para actualizar el conector más adelante: pegá el código nuevo y elegí **Implementar → Administrar implementaciones → Editar → Versión nueva**
+(así la URL no cambia).
 
 ## Votación: cómo se protege el secreto
 
@@ -43,12 +53,16 @@ El panel muestra los pasos en **Conector**: crear un proyecto en script.google.c
 - Resultados recién al cierre, que es definitivo (reabrir no permite seguir votando).
 - Pedir un código responde igual esté o no el correo en el padrón.
 
-**Límite que hay que conocer:** el conector corre en la cuenta del organizador. Usado tal cual, el organizador no puede saber
-qué votó cada persona; pero alguien con conocimientos técnicos que **modifique el conector** en su propia cuenta podría registrarlo.
-Sirve para comisiones, centros educativos o asambleas donde se confía en quien organiza; no para elecciones con exigencia legal de auditoría.
+**Quién puede ver qué:** el conteo vive en la cuenta del conector, fuera del Drive del organizador, así que el organizador no puede
+ver ni alterar los votos. Quien administra esa cuenta tampoco tiene un registro voto por voto, pero es la parte en la que hay que confiar:
+alguien que modificara el conector podría registrarlo. Sirve para comisiones, centros educativos o asambleas; no para elecciones con
+exigencia legal de auditoría.
 
-Otros límites: los códigos se envían desde la cuenta del organizador (unos 100 correos por día en cuentas gratuitas, 1.500 en Google Workspace),
-y el padrón admite algunos miles de votantes por la capacidad de almacenamiento del conector.
+Otros límites:
+- La cuenta del conector puede leer las hojas que los organizadores publican (lo necesita para escribir en ellas).
+- Los códigos de votación salen de la cuenta del conector, con un tope **compartido entre todos los organizadores**:
+  unos 100 correos por día en una cuenta gratuita de Gmail, 1.500 en Google Workspace.
+- Si la cuenta de un organizador es institucional y no permite compartir archivos fuera de su organización, no va a poder publicar.
 
 ## Desarrollo
 
