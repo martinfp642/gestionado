@@ -122,6 +122,24 @@
       meta.config = meta.config || {};
       return { id, projectId: (file.parents || [])[0], meta };
     },
+    // Reacomoda «Respuestas» cuando cambian los campos de una herramienta que ya tiene respuestas.
+    // origins[i] dice qué posición tenía antes el campo i (null si es nuevo); fixed son las columnas previas a los campos.
+    // Si se quita un campo que tenía datos, primero se guarda una copia de la hoja. Devuelve el nombre de esa copia.
+    async reshape(id, meta, fixed, origins, oldCount) {
+      const rows = await D.readSheet(id, 'Respuestas'), data = rows.slice(1), cell = (r, i) => (r[i] == null ? '' : r[i]);
+      const removed = [...Array(oldCount).keys()].filter((i) => !origins.includes(i));
+      let backup = '';
+      if (removed.some((i) => data.some((r) => String(cell(r, fixed + i)) !== ''))) {
+        backup = 'Respaldo ' + new Date().toLocaleString('sv').replace(/:/g, '.');
+        await D.addSheet(id, backup);
+        await api(`${SHEETS}/${id}/values/${range(backup, 'A1')}?valueInputOption=RAW`, { method: 'PUT', body: { values: rows } });
+      }
+      // Una sola escritura, sin vaciar antes: si falla, la hoja queda como estaba.
+      const width = fixed + Math.max(oldCount, origins.length), pad = (r) => r.concat(Array(Math.max(0, width - r.length)).fill(''));
+      const out = [pad(G.headers(meta.type, meta.config)), ...data.map((r) => pad([...Array(fixed).keys()].map((i) => cell(r, i)).concat(origins.map((o) => (o == null ? '' : cell(r, fixed + o))))))];
+      await api(`${SHEETS}/${id}/values/${range('Respuestas', 'A1')}?valueInputOption=RAW`, { method: 'PUT', body: { values: out } });
+      return backup;
+    },
     async saveMeta(id, meta, writeHeaders) {
       await api(`${SHEETS}/${id}/values/${range('_gestionado', 'A1')}?valueInputOption=RAW`, { method: 'PUT', body: { values: [[JSON.stringify(meta)]] } });
       await api(`${DRIVE}/files/${id}?fields=id`, { method: 'PATCH', body: { name: meta.title, appProperties: { gst: 'm', type: meta.type, status: meta.status } } });

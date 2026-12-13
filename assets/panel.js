@@ -348,7 +348,7 @@
   async function viewEdit(id) {
     const m = await loadModule(id), c = m.meta.config, type = m.meta.type;
     const answered = type === 'votacion' ? 0 : (await D.readSheet(id, 'Respuestas')).length - 1;
-    const locked = m.meta.status !== 'draft' || answered > 0, dis = locked ? 'disabled' : '';
+    const locked = type === 'votacion' && m.meta.status !== 'draft', dis = locked ? 'disabled' : '', live = type !== 'votacion' && (m.meta.status !== 'draft' || answered > 0);
     const item = (inner) => `<div class="input-group mb-2" data-item>${inner}<button type="button" class="btn btn-icon" data-remove aria-label="Quitar"><i class="ti ti-x"></i></button></div>`;
     const turnos = type !== 'turnos' ? '' : `<div class="card mb-3"><div class="card-header"><h3 class="card-title">Días y horarios</h3></div><div class="card-body"><fieldset ${dis}>
       <label class="form-label">Días de atención</label><div data-list>${(c.dates.length ? c.dates : ['']).map((d) => item(`<input class="form-control" type="date" name="dates" value="${e(d)}" aria-label="Día">`)).join('')}
@@ -372,14 +372,16 @@
     view.innerHTML = page(header(`<a href="#/p/${m.project.id}" class="text-reset">${e(m.project.name)}</a> / <a href="#/m/${id}" class="text-reset">${e(m.meta.title)}</a>`, `Configurar ${G.TYPE_META[type].label.toLowerCase()}`, '<button type="button" class="btn" id="toggle-preview" aria-pressed="false"><i class="ti ti-eye me-1"></i>Vista previa y simulador</button>'), `
       <div class="edit-split" id="split"><div class="edit-main">
       <form id="edit-form" class="row row-cards">
-      ${locked ? `<div class="col-12"><div class="alert alert-info mb-0"><i class="ti ti-lock me-1"></i>${type === 'votacion' ? 'La votación ya fue abierta: la pregunta y las opciones no se pueden cambiar.' : 'Ya está publicado o tiene respuestas: los campos y horarios quedan fijos para no desordenar la hoja de Drive. Podés cambiar los textos.'}</div></div>` : ''}
+      ${locked ? '<div class="col-12"><div class="alert alert-info mb-0"><i class="ti ti-lock me-1"></i>La votación ya fue abierta: la pregunta y las opciones no se pueden cambiar.</div></div>' : ''}
+      ${live ? `<div class="col-12"><div class="alert alert-info mb-0"><i class="ti ti-info-circle me-1"></i>${answered > 0 ? `Ya tiene ${answered} ${answered === 1 ? 'respuesta' : 'respuestas'}.` : 'Ya está publicado.'} Podés cambiar todo igual: si agregás, quitás o movés campos, al guardar Gestionado reacomoda la hoja de Drive para que cada respuesta quede en su columna.${type === 'turnos' ? ' Las reservas ya hechas se mantienen aunque quites su día u horario.' : ''}</div></div>` : ''}
       <div class="col-lg-${type === 'votacion' ? 12 : 5}"><div class="card mb-3"><div class="card-header"><h3 class="card-title">Presentación</h3></div><div class="card-body">
         <div class="mb-3"><label class="form-label required" for="title">Título</label><input class="form-control" id="title" name="title" value="${e(m.meta.title)}" maxlength="150" required></div>
         <div><label class="form-label" for="description">Descripción</label><textarea class="form-control" id="description" name="description" rows="3" maxlength="1000">${e(m.meta.description)}</textarea><div class="form-hint">Se muestra arriba de la página pública.</div></div></div></div>${ballot}${turnos}</div>
       ${type === 'votacion' ? '' : `<div class="col-lg-7"><div class="card"><div class="card-header"><h3 class="card-title">Campos del formulario</h3>${locked ? '' : '<div class="card-actions"><button type="button" class="btn btn-sm" id="move-fields" aria-pressed="false"><i class="ti ti-arrows-move me-1"></i>Mover bloques</button></div>'}</div><div class="card-body">
         <div class="form-hint mb-3" id="move-hint" hidden>Arrastrá cada bloque desde <i class="ti ti-grip-vertical"></i> o usá las flechas. Al terminar, tocá «Listo».</div><div id="fields"></div>
         ${locked ? '' : '<button type="button" class="btn" id="add-field"><i class="ti ti-plus me-1"></i>Agregar campo</button>'}<div class="form-hint mt-2">Cada campo es una columna en tu hoja de Drive.</div></div></div></div>`}
-      <div class="col-12 d-flex justify-content-end gap-2"><a href="#/m/${id}" class="btn btn-link link-secondary">Cancelar</a><button class="btn btn-primary"><i class="ti ti-device-floppy me-1"></i>Guardar</button></div></form>
+      <div class="col-12" id="reshape-box" hidden></div>
+      <div class="col-12 d-flex justify-content-end gap-2"><a href="#/m/${id}" class="btn btn-link link-secondary">Cancelar</a><button class="btn btn-primary" id="save-btn"><i class="ti ti-device-floppy me-1"></i>Guardar</button></div></form>
       <div class="card mt-4"><div class="card-status-start bg-danger"></div><div class="card-body d-flex align-items-center"><div class="flex-fill"><h3 class="card-title mb-1">Eliminar esta herramienta</h3>
         <div class="text-secondary">Deja de funcionar su enlace y su hoja va a la papelera de tu Drive.</div></div><button class="btn btn-outline-danger ms-3" data-bs-toggle="modal" data-bs-target="#delete-module"><i class="ti ti-trash me-1"></i>Eliminar</button></div></div></div>
       <aside class="edit-preview" id="preview" data-dev="phone" aria-label="Vista previa" hidden>
@@ -404,7 +406,7 @@
       else if (add) { const clone = $$('[data-item]', list).pop().cloneNode(true); $$('input', clone).forEach((i) => { i.value = ''; }); add.before(clone); $('input', clone).focus(); }
     }; });
     // Constructor de campos
-    const fields = JSON.parse(JSON.stringify(c.fields || [])), box = $('#fields');
+    const fields = JSON.parse(JSON.stringify(c.fields || [])).map((f, i) => ({ ...f, _o: i })), box = $('#fields'); let origins = [];
     let moving = false, layout = G.layout(c), refresh = () => {};
     const renderFields = () => {
       refresh();
@@ -442,7 +444,8 @@
       const meta = { ...m.meta, title: s('title', 150) || m.meta.title, description: s('description', 1000), config: { ...c } }, n = meta.config;
       if (type === 'votacion') { if (!locked) { n.question = s('question', 300); n.options = [...new Set(lines('options'))].slice(0, 50); n.allowBlank = Boolean(fd.get('allowBlank')); } }
       else {
-        if (!locked) n.fields = fields.filter((f) => f.label.trim()).slice(0, 40).map((f, i) => ({ id: 'c' + (i + 1), label: f.label.trim().slice(0, 200), type: G.FIELD_TYPES[f.type] ? f.type : 'text', required: Boolean(f.required), options: (f.options || []).slice(0, 50) }));
+        const kept = fields.filter((f) => f.label.trim()).slice(0, 40); origins = kept.map((f) => (f._o == null ? null : f._o));
+        n.fields = kept.map((f, i) => ({ id: 'c' + (i + 1), label: f.label.trim().slice(0, 200), type: G.FIELD_TYPES[f.type] ? f.type : 'text', required: Boolean(f.required), options: (f.options || []).slice(0, 50) }));
         if (type === 'turnos') {
           n.layout = layout; n.info = s('info', 3000); n.docs = lines('docs'); n.linksNote = s('linksNote', 600);
           const urls = fd.getAll('link_url');
@@ -473,9 +476,29 @@
     ['input', 'change', 'click'].forEach((t) => $('#edit-form').addEventListener(t, () => refresh()));
     $('#edit-form').onsubmit = async (ev) => {
       ev.preventDefault(); busy(ev.submitter, true);
-      const meta = collect();
-      await D.saveMeta(id, meta, !locked);
-      setFlash('success', 'Cambios guardados.'); go('#/m/' + id);
+      const meta = collect(), old = c.fields || [], rbox = $('#reshape-box');
+      if (type === 'votacion' || answered <= 0) { await D.saveMeta(id, meta, !locked); setFlash('success', 'Cambios guardados.'); return go('#/m/' + id); }
+      // Con respuestas cargadas: si cambian las columnas, se avisa qué va a pasar y se reacomoda la hoja.
+      const removed = old.filter((_, i) => !origins.includes(i)).map((f) => f.label), added = origins.filter((o) => o == null).length;
+      const moved = origins.filter((o) => o != null).some((o, i, a) => i && o < a[i - 1]), renamed = origins.some((o, i) => o != null && old[o].label !== meta.config.fields[i].label);
+      const plan = JSON.stringify(origins);
+      if ((removed.length || added || moved) && rbox.dataset.ok !== plan) {
+        rbox.dataset.ok = plan; rbox.hidden = false; busy(ev.submitter, false);
+        rbox.innerHTML = `<div class="alert alert-warning mb-0" role="alert"><h4 class="alert-title">Se va a reacomodar la hoja de Drive</h4><ul class="mb-2">
+          ${added ? `<li>${added === 1 ? 'Se agrega 1 columna nueva' : `Se agregan ${added} columnas nuevas`}: queda vacía en las ${answered} respuestas anteriores.</li>` : ''}
+          ${removed.length ? `<li>${removed.length === 1 ? 'Se quita la columna' : 'Se quitan las columnas'} ${removed.map((x) => `«${e(x)}»`).join(', ')}. Lo que tenía cargado se guarda en una hoja «Respaldo» dentro del mismo archivo.</li>` : ''}
+          ${moved ? '<li>Cambia el orden de las columnas; cada respuesta conserva sus datos.</li>' : ''}
+          ${m.meta.status === 'open' ? '<li>El enlace público se pausa unos segundos mientras se hace el cambio.</li>' : ''}</ul>
+          Tocá <strong>«Reacomodar y guardar»</strong> para confirmar.</div>`;
+        $('#save-btn').innerHTML = '<i class="ti ti-table-shortcut me-1"></i>Reacomodar y guardar'; rbox.scrollIntoView({ block: 'center' }); return;
+      }
+      let backup = '';
+      if (removed.length || added || moved || renamed) {
+        if (m.meta.status === 'open') await D.saveMeta(id, { ...m.meta, status: 'closed' }); // que no entren respuestas a mitad del cambio
+        backup = await D.reshape(id, meta, type === 'turnos' ? 4 : 1, origins, old.length);
+      }
+      await D.saveMeta(id, meta);
+      setFlash('success', backup ? `Cambios guardados y hoja reacomodada. Los datos de las columnas quitadas quedaron en la hoja «${backup}».` : 'Cambios guardados.'); go('#/m/' + id);
     };
   }
 
