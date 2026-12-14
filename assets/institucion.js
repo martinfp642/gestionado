@@ -136,6 +136,59 @@
       };
     }
 
+    // ---------- Migrar desde un sistema anterior ----------
+    function viewMigrate(inst, d, old) {
+      const KINDS = { inv: 'Inventario', cats: 'Categorías', movs: 'Altas y bajas', sols: 'Solicitudes', bits: 'Bitácora', users: 'Usuarios' };
+      const flat = (s) => String(s).toLowerCase().normalize('NFD').replace(/[^a-z0-9]/g, '');
+      view.innerHTML = page(header(crumb, 'Migrar datos'), `<div class="row row-cards"><div class="col-lg-8">
+        ${!d ? '<div class="alert alert-warning">Para migrar hace falta el conector. <a href="#/conector">Instalarlo ahora</a>.</div>' : old ? '<div class="alert alert-warning">Tu conector es de una versión anterior y todavía no sabe migrar. <a href="#/conector">Actualizalo</a> y volvé.</div>' : ''}
+        <form class="card" id="mig-scan"><div class="card-header"><h3 class="card-title">1. Pegá los enlaces de tus hojas anteriores</h3></div><div class="card-body">
+          <p>Abrí en Google Drive cada hoja de cálculo de tu sistema anterior, copiá la dirección de la barra del navegador y pegala acá, <strong>una por línea</strong> (por ejemplo: la de STEM, la de Bio-Química y la de la bitácora).</p>
+          <textarea class="form-control font-monospace small" id="mig-urls" rows="4" placeholder="https://docs.google.com/spreadsheets/d/…" required></textarea>
+          <div class="form-hint">Las hojas originales no se tocan: solo se leen y se copia su contenido a «${e(inst.meta.name)}».</div><div id="scan-err" class="text-danger mt-2" role="alert"></div></div>
+          <div class="card-footer text-end"><button class="btn btn-primary" ${!d || old ? 'disabled' : ''}><i class="ti ti-search me-1"></i>Revisar</button></div></form>
+        <form class="card mt-3 d-none" id="mig-run"><div class="card-header"><h3 class="card-title">2. Confirmá qué se trae</h3></div><div class="card-body"><div id="mig-list"></div>
+          <datalist id="mig-labs">${inst.meta.labs.map((l) => `<option value="${e(l)}">`).join('')}</datalist>
+          <label class="form-check mt-3"><input class="form-check-input" type="checkbox" id="mig-users" checked><span class="form-check-label">Traer también a las personas (correo, nombre, rol y laboratorios). <strong>Las contraseñas no se copian</strong>: ahora entran con Google.</span></label>
+          <div id="run-err" class="text-danger mt-2" role="alert"></div></div>
+          <div class="card-footer text-end"><button class="btn btn-primary"><i class="ti ti-database-import me-1"></i>Migrar ahora</button></div></form>
+        <div id="mig-done" class="mt-3"></div></div>
+        <div class="col-lg-4"><div class="card"><div class="card-body"><h3 class="card-title">Qué reconoce</h3>
+          <p class="text-secondary">Pestañas con estos nombres: <strong>Inventario</strong>, <strong>Categorias</strong>, <strong>AltasBajas</strong>, <strong>Solicitudes</strong>, <strong>Bitacora</strong> y <strong>Usuarios</strong>, con las columnas de tu sistema anterior.</p>
+          <ul class="text-secondary mb-0"><li>Se puede repetir sin duplicar: lo que ya se trajo se saltea.</li><li>Los elementos dados de baja no se traen.</li><li>Las fotos quedan apuntando a los archivos originales de tu Drive.</li>
+          <li>Revisá después «Miembros y roles»: cada correo tiene que ser una cuenta de Google real.</li></ul></div></div></div></div>`);
+      let sources = [];
+      const ask = (body) => G.script(d, { ...body, token: G.auth.token() });
+      $('#mig-scan').onsubmit = async (ev) => {
+        ev.preventDefault(); const err = $('#scan-err'); err.textContent = '';
+        const urls = [...new Set($('#mig-urls').value.split(/\s+/).map((x) => x.trim()).filter(Boolean))];
+        if (!urls.length) return;
+        busy(ev.submitter, true);
+        try {
+          sources = []; for (const url of urls) sources.push(await ask({ a: 'instScan', url }));
+          $('#mig-list').innerHTML = sources.map((s, i) => { const kinds = Object.keys(s.found), guess = inst.meta.labs.find((l) => flat(s.name).includes(flat(l))) || '', needs = ['inv', 'cats', 'movs'].some((k) => k in s.found);
+            return `<div class="field-row"><div class="fw-medium"><i class="ti ti-file-spreadsheet me-1"></i>${e(s.name)}</div>
+              <div class="mt-1 mb-2">${kinds.length ? kinds.map((k) => `<span class="badge bg-primary-lt me-1">${KINDS[k]}: ${s.found[k]}</span>`).join('') : '<span class="text-danger">No encontramos pestañas conocidas en esta hoja.</span>'}</div>
+              ${kinds.some((k) => k !== 'users') ? `<label class="form-label small ${needs ? 'required' : ''}" for="mig-lab-${i}">Laboratorio al que corresponde</label><input class="form-control" id="mig-lab-${i}" list="mig-labs" value="${e(guess)}" maxlength="60" ${needs ? 'required' : ''} placeholder="${needs ? 'STEM, Bio-Química…' : 'Solo si las filas no lo dicen'}">` : ''}</div>`; }).join('');
+          $('#mig-run').classList.remove('d-none'); $('#mig-done').innerHTML = '';
+        } catch (x) { err.textContent = x.message; }
+        busy(ev.submitter, false);
+      };
+      $('#mig-run').onsubmit = async (ev) => {
+        ev.preventDefault(); const err = $('#run-err'); err.textContent = ''; busy(ev.submitter, true);
+        try {
+          const r = await ask({ a: 'instImport', i: inst.id, members: $('#mig-users').checked, sources: sources.map((s, i) => ({ id: s.id, lab: ($('#mig-lab-' + i) || { value: '' }).value.trim() })) });
+          const total = Object.values(r.count).reduce((a, b) => a + b, 0);
+          $('#mig-run').classList.add('d-none');
+          $('#mig-done').innerHTML = `<div class="card"><div class="card-status-top bg-success"></div><div class="card-body"><h3 class="card-title"><i class="ti ti-circle-check me-1"></i>${total ? 'Migración lista' : 'No había nada nuevo para traer'}</h3>
+            <div class="row g-2 mb-3">${Object.entries(KINDS).map(([k, l]) => `<div class="col-6 col-md-4"><div class="h2 mb-0">${r.count[k]}</div><div class="text-secondary small">${k === 'users' ? 'Personas' : l}</div></div>`).join('')}</div>
+            <p class="mb-3">Laboratorios: <strong>${r.labs.map(e).join(', ')}</strong>.</p>
+            <div class="btn-list"><a class="btn btn-primary" href="#/i/miembros">Revisar miembros y roles</a><a class="btn" href="#/i">Ver el enlace para tu equipo</a></div></div></div>`;
+        } catch (x) { err.textContent = x.message; }
+        busy(ev.submitter, false);
+      };
+    }
+
     // ---------- Módulos ----------
     function viewModules(inst) {
       const m = inst.meta;
@@ -157,6 +210,7 @@
       if (!inst) return viewCreate();
       if (sub === 'miembros') return viewMembers(inst);
       if (sub === 'modulos') return viewModules(inst);
+      if (sub === 'migrar') { const d = await dep(), ping = d ? await G.script(d, { a: 'ping' }).catch(() => null) : null; return viewMigrate(inst, d, !ping || Number(ping.gestionado) < G.CONNECTOR); }
       return viewData(inst);
     };
   };

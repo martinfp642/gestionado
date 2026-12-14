@@ -125,7 +125,13 @@ a { text-underline-offset:3px; }
 body.anon #sidebar { display:none; }
 body.anon .page-wrapper, body.anon .top-bar { margin-left:0 !important; }
 body.anon .top-bar { display:flex !important; }
-body:not(.anon) .anon-only { display:none; }
+body:not(.anon):not(.side-off) .anon-only { display:none; }
+body.anon #side-toggle { display:none; }
+@media (min-width: 992px) {
+  body.side-off #sidebar { display:none; }
+  body.side-off .page-wrapper, body.side-off .top-bar { margin-left:0 !important; }
+}
+@media (max-width: 991.98px) { body.side-off .anon-only { display:none; } }
 .perm-table td, .perm-table th { text-align:center; vertical-align:middle; }
 .perm-table td:first-child, .perm-table th:first-child { text-align:left; }
 .lab-checks { display:flex; flex-wrap:wrap; gap:.25rem 1rem; }

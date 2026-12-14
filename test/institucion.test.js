@@ -111,3 +111,49 @@ test('solicitudes y bitácora: el docente pide, el preparador prepara y quedan a
   prep('bitDelete', 'STEM', { id });
   assert.equal(prep('bits', 'STEM').bits.length, 1);
 });
+
+test('migración: trae las hojas del sistema anterior sin duplicar y solo si la pide quien es dueño', () => {
+  const { g, i, sheet, login } = setup();
+  const F = 'https://www.googleapis.com/drive/v3/files';
+  const old = (name, sheets) => { const id = g.rest('POST', F, { name, mimeType: g.SHEET }).id; g.files.get(id).sheets = sheets; return id; };
+  const stem = old('Inventario STEM', {
+    Inventario: [['ID', 'Nombre', 'Cantidad', 'Estado', 'Categoria', 'Descripcion', 'Foto', 'Ubicacion', 'FotoUbicacion'],
+      ['a1', 'Microscopio', 6, 'Funcionamiento', 'Óptica', 'Binocular', 'https://drive.google.com/uc?id=F1', 'Armario 1', '', '{"Bueno":4,"Regular":1,"Fuera de servicio":1}'],
+      ['a2', 'Balanza', 2, 'Reparación', 'Medición', '', '', '', ''], ['a3', 'Tubo roto', 0, 'Dado de baja', 'Vidrio', '', '', '', '']],
+    Categorias: [['ID', 'Nombre'], ['c1', 'Óptica'], ['c2', 'Vidrio']],
+    AltasBajas: [['ID', 'Fecha', 'Tipo', 'ElementoID', 'ElementoNombre', 'Cantidad', 'Motivo', 'Usuario'], ['m1', new Date('2026-03-02T15:00:00Z'), 'Baja', 'a3', 'Tubo roto', 3, 'Rotura', 'Pía']],
+    Usuarios: [['ID', 'Nombre', 'Email', 'Password', 'Rol', 'Laboratorios'], ['u1', 'Nora Nueva', 'Nora@hca.edu.uy', 'secreta123', 'Preparador', 'STEM,Robótica'], ['u2', 'Ya Está', 'prep@hca.edu.uy', 'x', 'Admin', 'STEM'], ['u3', 'Sin correo', 'no-es-correo', 'x', 'Docente', 'STEM']],
+    Solicitudes: [['ID', 'Nombre', 'FechaInicio', 'FechaFin', 'FechaNecesaria', 'Materiales', 'MaterialesExtra', 'Docente', 'DocenteEmail', 'Estado', 'FotoPreparada', 'ObservacionesPreparador', 'Laboratorio', 'DocumentoPractica', 'ImagenesPractica'],
+      ['s1', 'Células', '10/03/2026', '12/03/2026', 'Lunes: 1ra, 2da|Martes: 3ra', 'Microscopio (3)', 'Azul de metileno', 'Dani', 'DOC@hca.edu.uy', 'Preparada', '', 'Listo en mesada', 'STEM', 'https://drive.google.com/file/d/DOC1|||', '']],
+  });
+  const bita = old('Bitácora laboratorios', { Bitacora: [['ID', 'Fecha', 'Tipo', 'Practica', 'Items', 'Usuario', 'Observaciones', 'Preparador', 'Laboratorio'], ['b1', '2026-04-01', 'Mantenimiento', 'Calibración', 'Balanzas', 'Pía', 'Ok', 'Pía', 'Bio-Química']] });
+  g.state.access.panel = { aud: g.clientId, email: 'duena@example.com' };
+  g.state.access.ajeno = { aud: g.clientId, email: 'otra@gmail.com' };
+  g.state.access.otraApp = { aud: 'otro-sitio', email: 'duena@example.com' };
+  const url = `https://docs.google.com/spreadsheets/d/${stem}/edit#gid=0`;
+  for (const token of ['ajeno', 'otraApp', 'inventado', undefined]) assert.equal(g.script({ a: 'instScan', token, url }).code, 'auth');
+  assert.equal(g.script({ a: 'instImport', token: 'ajeno', i, sources: [{ id: stem, lab: 'STEM' }] }).code, 'auth');
+  assert.equal(g.script({ a: 'instImport', i, t: login('prep@hca.edu.uy').t, sources: [{ id: stem, lab: 'STEM' }] }).code, 'auth'); // un miembro no puede
+  const scan = g.script({ a: 'instScan', token: 'panel', url });
+  assert.deepEqual([scan.name, scan.found], ['Inventario STEM', { inv: 3, cats: 2, movs: 1, sols: 1, users: 3 }]);
+  assert.match(g.script({ a: 'instImport', token: 'panel', i, sources: [{ id: stem, lab: '' }] }).error, /a qué laboratorio/);
+  assert.equal(sheet('Inventario').length, 1); // si falla, no queda nada a medias (solo los títulos)
+  const run = () => g.script({ a: 'instImport', token: 'panel', i, members: true, sources: [{ id: stem, lab: 'STEM' }, { id: bita, lab: '' }] });
+  const r = run();
+  assert.deepEqual(r.count, { inv: 2, cats: 3, movs: 1, sols: 1, bits: 1, users: 1 });
+  assert.deepEqual(r.labs, ['STEM', 'Bio-Química', 'Robótica']);
+  assert.deepEqual(sheet('Inventario')[1], ['a1', 'STEM', 'Microscopio', 6, 'Funcionamiento', 'Óptica', 'Binocular', 'Armario 1', 'https://drive.google.com/uc?id=F1', 4, 1, 1]);
+  assert.deepEqual(sheet('Movimientos')[1].slice(1, 4), ['2026-03-02 15:00', 'STEM', 'Baja']);
+  assert.deepEqual(sheet('Solicitudes')[1].slice(4, 7), ['2026-03-10', '2026-03-12', 'Lunes: 1ra, 2da\nMartes: 3ra']);
+  assert.match(sheet('Solicitudes')[1][8], /Azul de metileno\nArchivos adjuntos:\nhttps:\/\/drive.google.com\/file\/d\/DOC1/);
+  assert.deepEqual(sheet('Bitácora')[1].slice(1, 5), ['2026-04-01', 'Bio-Química', 'Mantenimiento', 'Calibración']);
+  assert.deepEqual(sheet('Miembros').at(-1), ['nora@hca.edu.uy', 'Nora Nueva', 'Preparador', 'STEM, Robótica']);
+  assert.ok(!JSON.stringify(g.files.get(i).sheets).includes('secreta123')); // las contraseñas no viajan
+  assert.deepEqual(run().count, { inv: 0, cats: 0, movs: 0, sols: 0, bits: 0, users: 0 }); // repetir no duplica
+  // lo migrado se usa normalmente
+  const nora = login('nora@hca.edu.uy');
+  assert.deepEqual([nora.me.role, nora.me.labs], ['Preparador', ['STEM', 'Robótica']]);
+  const inv = g.script({ a: 'lab', t: nora.t, op: 'inv', lab: 'STEM' });
+  assert.deepEqual(inv.items.map((x) => x.nombre), ['Microscopio', 'Balanza']);
+  assert.deepEqual(inv.cats, ['Óptica', 'Vidrio', 'Medición']);
+});

@@ -28,9 +28,17 @@
     Preparador: 'Además mantiene el inventario, prepara las solicitudes y lleva la bitácora de sus laboratorios.',
     Admin: 'Como Preparador, pero en todos los laboratorios.',
   };
-  G.CONNECTOR = 2; // versión del conector que necesita esta versión del sitio
+  G.CONNECTOR = 3; // versión del conector que necesita esta versión del sitio
   G.RESERVED = ['app', 'r', 'e', 'assets', 'vendor', 'privacidad', 'condiciones', 'plantillas', 'apps-script', 'test', 'www', 'admin', 'index', '404'];
   G.spaceUrl = (dep, id) => new URL(`../e/?d=${dep}&i=${id}`, location.href).href;
+  // Botón que oculta o muestra la barra lateral en pantallas grandes; recuerda la elección.
+  G.sideToggle = () => {
+    const b = G.$('#side-toggle'); if (!b) return;
+    const set = (off) => { document.body.classList.toggle('side-off', off); b.setAttribute('aria-expanded', String(!off)); b.title = off ? 'Mostrar el menú' : 'Ocultar el menú'; b.setAttribute('aria-label', b.title);
+      b.innerHTML = `<i class="ti ti-layout-sidebar-left-${off ? 'expand' : 'collapse'}"></i>`; };
+    set(localStorage.getItem('gst-side') === 'off');
+    b.onclick = () => { const off = !document.body.classList.contains('side-off'); localStorage.setItem('gst-side', off ? 'off' : 'on'); set(off); };
+  };
   G.STATUS = { draft: { label: 'Borrador', color: 'secondary' }, open: { label: 'Abierto', color: 'green' }, closed: { label: 'Cerrado', color: 'red' } };
 
   G.dayLabel = (iso, long = true) => {

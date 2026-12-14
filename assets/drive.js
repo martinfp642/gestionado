@@ -38,6 +38,7 @@
     user: null,
     configured: () => Boolean(G.cfg.GOOGLE_CLIENT_ID),
     connected: () => Boolean(tok) && Date.now() < exp,
+    token: () => tok,
     remembered: () => { try { return localStorage.getItem('gst_google') === '1'; } catch { return false; } },
     async connect(interactive) {
       if (auth.connected()) return true;

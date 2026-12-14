@@ -11,7 +11,7 @@
  *   «Ejecutar como: Yo» y «Quién tiene acceso: Cualquier usuario».
  */
 var ROOT = 'Gestionado Archivos';
-var VERSION = 2;
+var VERSION = 3;
 // ID de cliente de Gestionado (es público): solo se aceptan inicios de sesión emitidos para este sitio.
 var CLIENT_ID = '18740301115-uk8ads2rrp5r5vqmijbk03ijjng5mk5b.apps.googleusercontent.com';
 var BLANK = 'Voto en blanco';
@@ -39,7 +39,8 @@ var ACTIONS = {
   ping: function () { return { gestionado: VERSION }; },
   info: info, submit: submit, book: book,
   voteCode: voteCode, voteVerify: voteVerify, voteCast: voteCast,
-  instPublic: instPublic, instLogin: instLogin, instMe: instMe, lab: lab
+  instPublic: instPublic, instLogin: instLogin, instMe: instMe, lab: lab,
+  instScan: instScan, instImport: instImport
 };
 
 // ---------- utilidades ----------
@@ -550,6 +551,137 @@ var LAB = {
     return {};
   } }
 };
+
+// =====================================================================================
+// Migración desde un sistema anterior (hojas «Inventario», «Categorias», «AltasBajas»,
+// «Solicitudes», «Bitacora» y «Usuarios»). Solo la puede pedir quien instaló el conector.
+// Se puede repetir: lo que ya se trajo (mismo ID o mismo correo) no se duplica.
+// =====================================================================================
+var OLD = { inv: ['Inventario'], cats: ['Categorias', 'Categorías'], movs: ['AltasBajas', 'Altas y bajas', 'Movimientos'],
+  sols: ['Solicitudes'], bits: ['Bitacora', 'Bitácora'], users: ['Usuarios'] };
+
+/** Comprueba que el pedido viene del panel con la sesión de quien es dueño de este conector. */
+function ownerOnly(req) {
+  var bad = 'Solo quien instaló el conector puede hacer esto. Volvé a iniciar sesión en el panel.', email = '';
+  try {
+    var tk = str(req.token, 4000);
+    var r = UrlFetchApp.fetch('https://oauth2.googleapis.com/tokeninfo?access_token=' + encodeURIComponent(tk), { muteHttpExceptions: true });
+    if (r.getResponseCode() !== 200 || JSON.parse(r.getContentText()).aud !== CLIENT_ID) throw new Error('rechazado');
+    var a = UrlFetchApp.fetch('https://www.googleapis.com/drive/v3/about?fields=user(emailAddress)', { headers: { Authorization: 'Bearer ' + tk }, muteHttpExceptions: true });
+    if (a.getResponseCode() !== 200) throw new Error('rechazado');
+    email = String(JSON.parse(a.getContentText()).user.emailAddress || '').toLowerCase();
+  } catch (err) { throw denied(bad); }
+  if (!email || email !== ownerEmail()) throw denied(bad);
+}
+function plain(s) {
+  var from = 'áéíóúüñ', to = 'aeiouun';
+  return String(s == null ? '' : s).toLowerCase().replace(/[áéíóúüñ]/g, function (c) { return to.charAt(from.indexOf(c)); }).replace(/[^a-z0-9]/g, '');
+}
+function oldOpen(v) {
+  var m = /\/d\/([\w-]{20,})/.exec(String(v || '')) || /^([\w-]{20,})$/.exec(str(v, 200));
+  if (!m) throw fail('«' + str(v, 60) + '» no parece el enlace de una hoja de cálculo de Google.');
+  try { return { id: m[1], ss: SpreadsheetApp.openById(m[1]) }; }
+  catch (err) { throw fail('No pudimos abrir una de las hojas. Tiene que estar en tu Drive o compartida con tu cuenta.'); }
+}
+function oldName(o) { try { return o.ss.getName(); } catch (err) { return 'Hoja de cálculo'; } }
+function oldRead(ss, kind) {
+  for (var k = 0; k < OLD[kind].length; k++) {
+    var sh = ss.getSheetByName(OLD[kind][k]);
+    if (!sh || sh.getLastRow() < 1) continue;
+    var v = sh.getRange(1, 1, sh.getLastRow(), Math.max(1, sh.getLastColumn())).getValues();
+    return { head: v[0].map(plain), rows: v.slice(1).filter(function (r) { return r.some(function (x) { return String(x).trim() !== ''; }); }) };
+  }
+  return null;
+}
+/** Busca el dato por el título de la columna; si no está, usa la posición que tenía en el sistema anterior. */
+function pick(t, row, names, at) {
+  for (var i = 0; i < names.length; i++) { var c = t.head.indexOf(names[i]); if (c >= 0) return row[c]; }
+  return at != null && at < row.length ? row[at] : '';
+}
+function isoDate(v, time) {
+  if (Object.prototype.toString.call(v) === '[object Date]') return Utilities.formatDate(v, Session.getScriptTimeZone(), time ? 'yyyy-MM-dd HH:mm' : 'yyyy-MM-dd');
+  var s = str(v, 30), m = /^(\d{1,2})[\/-](\d{1,2})[\/-](\d{4})/.exec(s);
+  if (m) return m[3] + '-' + ('0' + m[2]).slice(-2) + '-' + ('0' + m[1]).slice(-2);
+  return /^\d{4}-\d{2}-\d{2}/.test(s) ? s.slice(0, time ? 16 : 10) : s;
+}
+function link(v) { v = str(v, 600); return /^https:\/\//.test(v) ? v : ''; }
+function appendRows(m, name, rows) {
+  if (!rows.length) return;
+  var sh = table(m, name);
+  sh.getRange(sh.getLastRow() + 1, 1, rows.length, INST[name].length).setValues(rows.map(function (r) { return r.map(cell); }));
+}
+function instScan(req) {
+  ownerOnly(req);
+  var o = oldOpen(req.url), found = {};
+  Object.keys(OLD).forEach(function (k) { var t = oldRead(o.ss, k); if (t) found[k] = t.rows.length; });
+  return { id: o.id, name: oldName(o), found: found };
+}
+function instImport(req) {
+  ownerOnly(req);
+  var m = openInst(req.i);
+  return withLock(function () {
+    var count = { inv: 0, cats: 0, movs: 0, sols: 0, bits: 0, users: 0 }, labs = m.meta.labs.slice();
+    var ids = function (name) { var set = {}; rowsOf(m, name).forEach(function (r) { set[r[0]] = true; }); return set; };
+    var seen = { inv: ids('Inventario'), movs: ids('Movimientos'), sols: ids('Solicitudes'), bits: ids('Bitácora'), cats: {}, users: {} };
+    rowsOf(m, 'Categorías').forEach(function (r) { seen.cats[r[0] + '|' + r[1]] = true; });
+    rowsOf(m, 'Miembros').forEach(function (r) { seen.users[String(r[0]).trim().toLowerCase()] = true; });
+    var add = { inv: [], cats: [], movs: [], sols: [], bits: [], users: [] };
+    var useLab = function (l) { l = str(l, 60).replace(/,/g, ' '); if (l && labs.indexOf(l) < 0) labs.push(l); return l; };
+    var cat = function (l, name) { name = str(name, 100) || 'Otros'; if (!seen.cats[l + '|' + name]) { seen.cats[l + '|' + name] = true; add.cats.push([l, name]); count.cats++; } return name; };
+    var fresh = function (kind, id) { id = str(id, 40) || newId(); if (seen[kind][id]) return ''; seen[kind][id] = true; count[kind]++; return id; };
+
+    (req.sources || []).slice(0, 10).forEach(function (src) {
+      var o = oldOpen(src.url || src.id), own = useLab(src.lab), t;
+      var need = function () { if (!own) throw fail('Elegí a qué laboratorio corresponde «' + oldName(o) + '».'); return own; };
+      if ((t = oldRead(o.ss, 'cats'))) t.rows.forEach(function (r) { var n = str(pick(t, r, ['nombre', 'categoria'], 1), 100); if (n) cat(need(), n); });
+      if ((t = oldRead(o.ss, 'inv'))) t.rows.forEach(function (r) {
+        var nombre = str(pick(t, r, ['nombre', 'elemento'], 1), 200), estado = str(pick(t, r, ['estado'], 3), 40);
+        if (!nombre || estado === BAJA) return;
+        var id = fresh('inv', pick(t, r, ['id'], 0)); if (!id) return;
+        var d = {}, b = '', g = '', f = '';
+        try { d = JSON.parse(pick(t, r, ['distribucionestados', 'distribucion'], 9) || '{}') || {}; } catch (err) { d = {}; }
+        Object.keys(d).forEach(function (k) { var p = plain(k); if (p.indexOf('bueno') === 0) b = num(d[k]); else if (p.indexOf('regular') === 0) g = num(d[k]); else if (p.indexOf('fuera') === 0) f = num(d[k]); });
+        var cantidad = num(pick(t, r, ['cantidad'], 2)), dist = (b !== '' || g !== '' || f !== '') && num(b) + num(g) + num(f) === cantidad;
+        add.inv.push([id, need(), nombre, cantidad, /repar|fuera/i.test(estado) ? 'Reparación' : 'Funcionamiento', cat(need(), pick(t, r, ['categoria'], 4)),
+          str(pick(t, r, ['descripcion'], 5), 1000), str(pick(t, r, ['ubicacion'], 7), 200), link(pick(t, r, ['foto'], 6)), dist ? num(b) : '', dist ? num(g) : '', dist ? num(f) : '']);
+      });
+      if ((t = oldRead(o.ss, 'movs'))) t.rows.forEach(function (r) {
+        var id = fresh('movs', pick(t, r, ['id'], 0)); if (!id) return;
+        add.movs.push([id, isoDate(pick(t, r, ['fecha'], 1), true), need(), /baja/i.test(pick(t, r, ['tipo'], 2)) ? 'Baja' : 'Alta', str(pick(t, r, ['elementoid'], 3), 40),
+          str(pick(t, r, ['elementonombre', 'elemento'], 4), 200), num(pick(t, r, ['cantidad'], 5)), str(pick(t, r, ['motivo'], 6), 500), str(pick(t, r, ['usuario'], 7), 200)]);
+      });
+      if ((t = oldRead(o.ss, 'sols'))) t.rows.forEach(function (r) {
+        var l = useLab(pick(t, r, ['laboratorio'], 12)) || need(), practica = str(pick(t, r, ['nombre', 'practica'], 1), 200); if (!practica) return;
+        var id = fresh('sols', pick(t, r, ['id'], 0)); if (!id) return;
+        var desde = isoDate(pick(t, r, ['fechainicio', 'desde'], 2)), docs = [pick(t, r, ['documentopractica'], 13), pick(t, r, ['imagenespractica'], 14)].join('|||').split('|||').map(link).filter(String);
+        var extra = str(pick(t, r, ['materialesextra'], 6), 2000) + (docs.length ? '\nArchivos adjuntos:\n' + docs.join('\n') : '');
+        add.sols.push([id, desde, l, practica, desde, isoDate(pick(t, r, ['fechafin', 'hasta'], 3)), String(isoDate(pick(t, r, ['fechanecesaria'], 4))).replace(/\s*\|\s*/g, '\n').slice(0, 3000),
+          str(pick(t, r, ['materiales'], 5), 4000), extra.trim(), str(pick(t, r, ['docente'], 7), 200), str(pick(t, r, ['docenteemail', 'correo'], 8), 200).toLowerCase(),
+          /prepar|lista|complet/i.test(pick(t, r, ['estado'], 9)) ? 'Preparada' : 'Pendiente', str(pick(t, r, ['observacionespreparador', 'observaciones'], 11), 2000), '', link(pick(t, r, ['fotopreparada'], 10))]);
+      });
+      if ((t = oldRead(o.ss, 'bits'))) t.rows.forEach(function (r) {
+        var l = useLab(pick(t, r, ['laboratorio'], 8)) || need(), tarea = str(pick(t, r, ['practica', 'tarea'], 3), 300); if (!tarea) return;
+        var id = fresh('bits', pick(t, r, ['id'], 0)); if (!id) return;
+        add.bits.push([id, isoDate(pick(t, r, ['fecha'], 1)), l, str(pick(t, r, ['tipo'], 2), 60) || 'Otro', tarea, str(pick(t, r, ['items', 'materiales'], 4), 3000),
+          str(pick(t, r, ['usuario', 'responsable'], 5), 200), str(pick(t, r, ['observaciones'], 6), 3000), str(pick(t, r, ['preparador'], 7), 200)]);
+      });
+      if (req.members && (t = oldRead(o.ss, 'users'))) t.rows.forEach(function (r) {
+        var email = str(pick(t, r, ['email', 'correo'], 2), 200).toLowerCase();
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || seen.users[email] || email === ownerEmail()) return;
+        seen.users[email] = true; count.users++;
+        var role = str(pick(t, r, ['rol'], 4), 20), own2 = str(pick(t, r, ['laboratorios', 'laboratorio'], 5), 300).split(',').map(useLab).filter(String);
+        add.users.push([email, str(pick(t, r, ['nombre'], 1), 80), ROLES.indexOf(role) < 0 ? 'Docente' : role, own2.join(', ')]); // la contraseña anterior no se copia
+      });
+    });
+    appendRows(m, 'Categorías', add.cats); appendRows(m, 'Inventario', add.inv); appendRows(m, 'Movimientos', add.movs);
+    appendRows(m, 'Solicitudes', add.sols); appendRows(m, 'Bitácora', add.bits); appendRows(m, 'Miembros', add.users);
+    if (labs.length !== m.meta.labs.length) {
+      var meta = JSON.parse(JSON.stringify(m.meta)); delete meta.config; meta.labs = labs;
+      m.ss.getSheetByName(CONFIG_SHEET).getRange(1, 1).setValue(JSON.stringify(meta));
+    }
+    return { count: count, labs: labs };
+  });
+}
 
 /** Ejecutá esta función una vez desde el editor después de actualizar el código: pide los permisos nuevos. */
 function autorizar() {

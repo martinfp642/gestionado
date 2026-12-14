@@ -387,5 +387,6 @@
     } catch (err) { message('alert-triangle', 'danger', 'No pudimos abrir el espacio', /desconocida/i.test(err.message) ? 'La institución tiene que actualizar su conector de Gestionado.' : err.message); }
   }
   window.addEventListener('hashchange', route);
+  G.sideToggle();
   boot();
 })();

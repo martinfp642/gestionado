@@ -89,7 +89,7 @@
   const badge = (status) => `<span class="badge bg-${G.STATUS[status].color}-lt">${G.STATUS[status].label}</span>`;
 
   // ---------- Acceso ----------
-  const NAV = [['', 'folders', 'Proyectos'], [null, null, 'Institución'], ['i', 'building', 'Datos y enlace'], ['i/miembros', 'users', 'Miembros y roles'], ['i/modulos', 'apps', 'Módulos'], [null, null, 'Cuenta'], ['conector', 'plug', 'Conector']];
+  const NAV = [['', 'folders', 'Proyectos'], [null, null, 'Institución'], ['i', 'building', 'Datos y enlace'], ['i/miembros', 'users', 'Miembros y roles'], ['i/modulos', 'apps', 'Módulos'], ['i/migrar', 'database-import', 'Migrar datos'], [null, null, 'Cuenta'], ['conector', 'plug', 'Conector']];
   function renderNav() {
     const here = location.hash.replace(/^#\/?/, '').replace(/\/$/, ''), top = here.split('/')[0];
     const active = (path) => (path === here || (path === '' && ['p', 'm'].includes(top)));
@@ -588,5 +588,6 @@
     window.scrollTo(0, 0);
   }
   window.addEventListener('hashchange', route);
+  G.sideToggle();
   route();
 })();

@@ -54,7 +54,12 @@ necesitan acceso al Drive del organizador.
 **Dirección corta.** Para que `gestionado.com.uy/hca` lleve al espacio de una institución, hay que agregar su línea a
 `instituciones.json` (el panel la muestra lista para copiar en *Datos y enlace*). `404.html` hace la redirección.
 
-**Requisitos.** El conector tiene que ser la versión 2 o posterior (panel → *Conector* → *Actualizar el conector*), y
+**Migrar desde un sistema anterior.** En *Institución → Migrar datos* se pegan los enlaces de las hojas de cálculo
+viejas (pestañas `Inventario`, `Categorias`, `AltasBajas`, `Solicitudes`, `Bitacora`, `Usuarios`). El conector las lee
+—solo si lo pide quien lo instaló— y copia su contenido a la institución. Se puede repetir sin duplicar; las contraseñas
+del sistema anterior no se copian.
+
+**Requisitos.** El conector tiene que ser la versión 3 o posterior (panel → *Conector* → *Actualizar el conector*), y
 la pantalla de consentimiento de Google tiene que estar publicada (o los miembros cargados como usuarios de prueba).
 
 ## Votación: cómo se protege el secreto

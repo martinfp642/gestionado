@@ -15,7 +15,7 @@ function createFake() {
   // ---- Apps Script ----
   const literal = (v) => (typeof v === 'string' && v.startsWith("'") ? v.slice(1) : v);
   const sheetApi = (rows) => ({
-    getLastRow: () => rows.length,
+    getLastRow: () => rows.length, getLastColumn: () => rows.reduce((a, r) => Math.max(a, r.length), 0),
     appendRow: (r) => { rows.push(r.map(literal)); },
     getRange: (r, c, nr = 1, nc = 1) => {
       const grid = () => Array.from({ length: nr }, (_, i) => Array.from({ length: nc }, (_, j) => ((rows[r - 1 + i] || [])[c - 1 + j] ?? '')));
@@ -24,14 +24,18 @@ function createFake() {
     },
     deleteRow: (n) => { rows.splice(n - 1, 1); },
   });
-  const state = { owner: 'duena@example.com', tokens: {} }; // tokens: credencial -> { aud, email, email_verified }
+  const state = { owner: 'duena@example.com', tokens: {}, access: {} }; // access: token del panel -> { aud, email }
+ // // tokens: credencial -> { aud, email, email_verified }
   const globals = {
     console: { error() {}, log() {} },
-    SpreadsheetApp: { openById: (id) => { const f = files.get(id); if (!f || !f.sheets) throw new Error('no existe'); return { getSheetByName: (n) => (f.sheets[n] ? sheetApi(f.sheets[n]) : null), insertSheet: (n) => sheetApi((f.sheets[n] = [])) }; } },
+    SpreadsheetApp: { openById: (id) => { const f = files.get(id); if (!f || !f.sheets) throw new Error('no existe'); return { getName: () => f.name, getSheetByName: (n) => (f.sheets[n] ? sheetApi(f.sheets[n]) : null), insertSheet: (n) => sheetApi((f.sheets[n] = [])) }; } },
     DriveApp: { getFileById: (id) => { const f = files.get(id); if (!f) throw new Error('no existe');
       const wrap = (x) => ({ getName: () => x.name, createFile: (blob) => { const nf = { id: newId(), name: blob.name, mimeType: blob.type, parents: [x.id], appProperties: {}, bytes: blob.bytes }; files.set(nf.id, nf); return { getId: () => nf.id, setSharing: () => { nf.shared = true; } }; }, getParents: () => { const ps = (x.parents || []).map((p) => files.get(p)).filter(Boolean); let i = 0; return { hasNext: () => i < ps.length, next: () => wrap(ps[i++]) }; } });
       return wrap(f); }, getRootFolder: () => ({}), Access: { ANYONE_WITH_LINK: 'link' }, Permission: { VIEW: 'view' } },
-    UrlFetchApp: { fetch: (url) => { const t = state.tokens[decodeURIComponent(url.split('id_token=')[1] || '')]; return { getResponseCode: () => (t ? 200 : 400), getContentText: () => JSON.stringify(t || { error: 'invalid_token' }) }; } },
+    UrlFetchApp: { fetch: (url, opts) => { const json = (o) => ({ getResponseCode: () => (o ? 200 : 400), getContentText: () => JSON.stringify(o || { error: 'invalid_token' }) });
+      if (url.includes('access_token=')) { const a = state.access[decodeURIComponent(url.split('access_token=')[1])]; return json(a && { aud: a.aud }); }
+      if (url.includes('/drive/v3/about')) { const a = state.access[String((opts.headers || {}).Authorization || '').replace('Bearer ', '')]; return json(a && { user: { emailAddress: a.email } }); }
+      const t = state.tokens[decodeURIComponent(url.split('id_token=')[1] || '')]; return { getResponseCode: () => (t ? 200 : 400), getContentText: () => JSON.stringify(t || { error: 'invalid_token' }) }; } },
     PropertiesService: { getScriptProperties: () => ({ getProperty: (k) => (props.has(k) ? props.get(k) : null), setProperty: (k, v) => { props.set(k, String(v)); } }) },
     CacheService: { getScriptCache: () => ({ get: (k) => (cacheStore.has(k) ? cacheStore.get(k) : null), put: (k, v) => { cacheStore.set(k, String(v)); }, remove: (k) => { cacheStore.delete(k); } }) },
     LockService: { getScriptLock: () => ({ waitLock() {}, releaseLock() {} }) },
@@ -39,7 +43,7 @@ function createFake() {
     Utilities: {
       getUuid: () => crypto.randomUUID(),
       base64Decode: (s) => [...Buffer.from(s, 'base64')], newBlob: (bytes, type, name) => ({ bytes, type, name }),
-      formatDate: (d) => d.toISOString().slice(0, 16).replace('T', ' '),
+      formatDate: (d, tz, f) => d.toISOString().slice(0, /HH/.test(f || 'HH') ? 16 : 10).replace('T', ' '),
       computeHmacSha256Signature: (v, k) => [...crypto.createHmac('sha256', k).update(v).digest()].map((b) => (b > 127 ? b - 256 : b)),
     },
     ContentService: { MimeType: { JSON: 'json' }, createTextOutput: (s) => ({ text: s, setMimeType() { return this; } }) },
