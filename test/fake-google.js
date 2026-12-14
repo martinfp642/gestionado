@@ -30,7 +30,8 @@ function createFake() {
     console: { error() {}, log() {} },
     SpreadsheetApp: { openById: (id) => { const f = files.get(id); if (!f || !f.sheets) throw new Error('no existe'); return { getName: () => f.name, getSheetByName: (n) => (f.sheets[n] ? sheetApi(f.sheets[n]) : null), insertSheet: (n) => sheetApi((f.sheets[n] = [])) }; } },
     DriveApp: { getFileById: (id) => { const f = files.get(id); if (!f) throw new Error('no existe');
-      const wrap = (x) => ({ getName: () => x.name, createFile: (blob) => { const nf = { id: newId(), name: blob.name, mimeType: blob.type, parents: [x.id], appProperties: {}, bytes: blob.bytes }; files.set(nf.id, nf); return { getId: () => nf.id, setSharing: () => { nf.shared = true; } }; }, getParents: () => { const ps = (x.parents || []).map((p) => files.get(p)).filter(Boolean); let i = 0; return { hasNext: () => i < ps.length, next: () => wrap(ps[i++]) }; } });
+      const text = (x) => (x.content != null ? String(x.content) : x.bytes ? Buffer.from(x.bytes).toString('utf8') : '');
+      const wrap = (x) => ({ getName: () => x.name, isTrashed: () => Boolean(x.trashed), getSize: () => (x.size != null ? x.size : Buffer.byteLength(text(x))), getBlob: () => ({ getDataAsString: () => text(x) }), createFile: (blob) => { const nf = { id: newId(), name: blob.name, mimeType: blob.type, parents: [x.id], appProperties: {}, bytes: blob.bytes }; files.set(nf.id, nf); return { getId: () => nf.id, setSharing: () => { nf.shared = true; } }; }, getParents: () => { const ps = (x.parents || []).map((p) => files.get(p)).filter(Boolean); let i = 0; return { hasNext: () => i < ps.length, next: () => wrap(ps[i++]) }; } });
       return wrap(f); }, getRootFolder: () => ({}), Access: { ANYONE_WITH_LINK: 'link' }, Permission: { VIEW: 'view' } },
     UrlFetchApp: { fetch: (url, opts) => { const json = (o) => ({ getResponseCode: () => (o ? 200 : 400), getContentText: () => JSON.stringify(o || { error: 'invalid_token' }) });
       if (url.includes('access_token=')) { const a = state.access[decodeURIComponent(url.split('access_token=')[1])]; return json(a && { aud: a.aud }); }
@@ -63,9 +64,9 @@ function createFake() {
     if (p === '/drive/v3/files' && method === 'GET') {
       const q = u.searchParams.get('q') || '';
       const parent = (q.match(/'([^']+)' in parents/) || [])[1], name = (q.match(/name\s*=\s*'((?:[^'\\]|\\.)*)'/) || [])[1];
-      const mime = (q.match(/mimeType\s*=\s*'([^']+)'/) || [])[1], gst = (q.match(/key='gst' and value='([^']+)'/) || [])[1];
+      const mime = (q.match(/mimeType\s*=\s*'([^']+)'/) || [])[1], gst = (q.match(/key='gst' and value='([^']+)'/) || [])[1], pid = (q.match(/key='pid' and value='([^']+)'/) || [])[1];
       return { files: [...files.values()].filter((f) => !f.trashed && (!parent || (f.parents || []).includes(parent)) && (name == null || f.name === name.replace(/\\(.)/g, '$1'))
-        && (!mime || f.mimeType === mime) && (!gst || (f.appProperties || {}).gst === gst)).map(pub) };
+        && (!mime || f.mimeType === mime) && (!gst || (f.appProperties || {}).gst === gst) && (!pid || (f.appProperties || {}).pid === pid)).map(pub) };
     }
     if (p === '/drive/v3/files' && method === 'POST') {
       const f = { id: newId(), name: body.name, mimeType: body.mimeType, parents: body.parents || [], description: body.description || '', appProperties: body.appProperties || {} };
@@ -73,6 +74,9 @@ function createFake() {
       files.set(f.id, f);
       return pub(f);
     }
+    // contenido de archivos que no son hojas (los horarios se guardan como JSON)
+    if ((m = p.match(/^\/upload\/drive\/v3\/files\/([^/]+)$/)) && method === 'PATCH') { const f = files.get(m[1]); if (!f) return { error: { code: 404, message: 'No encontrado' } }; f.content = JSON.stringify(body); return pub(f); }
+    if ((m = p.match(/^\/drive\/v3\/files\/([^/]+)$/)) && method === 'GET' && u.searchParams.get('alt') === 'media') { const f = files.get(m[1]); return f && f.content != null ? JSON.parse(f.content) : { error: { code: 404, message: 'No encontrado' } }; }
     if ((m = p.match(/^\/drive\/v3\/files\/([^/]+)$/))) {
       const f = files.get(m[1]); if (!f) return { error: { code: 404, message: 'No encontrado' } };
       if (method === 'PATCH') { if (body.trashed) { const trash = (x) => { x.trashed = true; [...files.values()].filter((c) => (c.parents || []).includes(x.id)).forEach(trash); }; trash(f); } if (body.name) f.name = body.name; if (body.description != null) f.description = body.description; Object.assign(f.appProperties, body.appProperties || {}); }

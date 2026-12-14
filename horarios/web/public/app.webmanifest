@@ -1,0 +1,2 @@
+{ "name": "Horarios · Gestionado", "short_name": "Horarios", "lang": "es-UY", "start_url": "./", "scope": "./", "display": "standalone", "background_color": "#f8f6ef", "theme_color": "#293d32",
+  "icons": [{ "src": "icono.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }] }

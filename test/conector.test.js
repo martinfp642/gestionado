@@ -89,3 +89,52 @@ test('votación: padrón, código, voto único y resultados solo al cierre', () 
   setStatus(id, 'open');
   assert.equal(g.script({ a: 'voteCode', m: id, email: 'ana@test.com' }).ok, false);
 });
+
+const grid = { id: 'c2', label: 'Disponibilidad', type: 'horario', required: true, days: ['Lunes', 'Martes'], periods: [{ name: '1', start: '07:30', end: '08:15' }, { name: '2', start: '', end: '' }, { name: '3', start: '', end: '' }] };
+
+test('campo horario: acepta solo una grilla con las dimensiones guardadas', () => {
+  const { g, id } = setup('form', { fields: [fields[0], grid] });
+  const send = (c2, extra = {}) => g.script({ a: 'submit', m: id, values: { c1: 'Ana', c2 }, ...extra });
+  assert.equal(send('ssp|nns').ok, true);
+  assert.equal(g.files.get(id).sheets.Respuestas[1][2], 'ssp|nns');
+  for (const bad of ['ssp', 'ssp|nn', 'ssp|nnss', 'ssp|nns|sss', 'ssx|nns', 'ssp,nns', 'ssp|nns\n=1+1', '|||']) {
+    const r = send(bad);
+    assert.equal(r.ok, false, bad);
+    assert.equal(r.fields.c2, 'Marcá tu disponibilidad en la grilla.', bad);
+  }
+  // las dimensiones que mande el navegador no cuentan: valen las del campo guardado
+  assert.equal(g.script({ a: 'submit', m: id, values: { c1: 'Ana', c2: 's' }, days: ['L'], periods: [{ name: '1' }], fields: [{ ...grid, days: ['L'], periods: [{}] }] }).ok, false);
+  assert.equal(g.files.get(id).sheets.Respuestas.length, 2);
+});
+
+test('campo horario: obligatorio u opcional cuando llega vacío', () => {
+  const req = setup('form', { fields: [fields[0], grid] });
+  const empty = req.g.script({ a: 'submit', m: req.id, values: { c1: 'Ana', c2: '' } });
+  assert.equal(empty.ok, false);
+  assert.equal(empty.fields.c2, 'Este dato es obligatorio.');
+  assert.equal(req.g.script({ a: 'submit', m: req.id, values: { c1: 'Ana' } }).fields.c2, 'Este dato es obligatorio.');
+  const opt = setup('form', { fields: [fields[0], { ...grid, required: false }] });
+  assert.equal(opt.g.script({ a: 'submit', m: opt.id, values: { c1: 'Ana' } }).ok, true);
+  assert.equal(opt.g.files.get(opt.id).sheets.Respuestas[1][2], '');
+  // un campo guardado sin días ni módulos no acepta ninguna grilla
+  const broken = setup('form', { fields: [fields[0], { id: 'c2', label: 'D', type: 'horario', required: false }] });
+  assert.equal(broken.g.script({ a: 'submit', m: broken.id, values: { c1: 'Ana', c2: 's' } }).ok, false);
+});
+
+test('horario publicado: solo devuelve archivos JSON marcados como compartidos', () => {
+  const { g, id } = setup('form', { fields });
+  const put = (content, extra = {}) => { const f = g.rest('POST', 'https://www.googleapis.com/drive/v3/files', { name: 'horario.json', mimeType: 'application/json' }); Object.assign(g.files.get(f.id), { content }, extra); return f.id; };
+  const project = { schema: 1, shared: true, name: 'Liceo', teachers: [{ id: 't1', name: 'Ana' }] };
+  const ok = g.script({ a: 'horario', f: put(JSON.stringify(project)) });
+  assert.equal(ok.ok, true);
+  assert.deepEqual(ok.project, project);
+  const no = 'Este horario no está publicado.';
+  const refused = [
+    put(JSON.stringify({ ...project, shared: false })), put(JSON.stringify({ ...project, shared: 'true' })), put(JSON.stringify({ schema: 1, name: 'x' })),
+    put(JSON.stringify({ ...project, schema: 2 })), put('no es json'), put('null'), put('[1]'), put(''),
+    put(JSON.stringify(project), { trashed: true }), put(JSON.stringify(project), { size: 5 * 1024 * 1024 + 1 }),
+    id, // una hoja de cálculo
+    'noexiste1234567890', 'corto', 'con espacios 1234567890', 'x'.repeat(81), '', undefined, { a: 1 },
+  ];
+  for (const f of refused) assert.deepEqual(g.script({ a: 'horario', f }), { ok: false, error: no, fields: null, code: null }, String(f));
+});

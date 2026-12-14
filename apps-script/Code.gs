@@ -11,7 +11,7 @@
  *   «Ejecutar como: Yo» y «Quién tiene acceso: Cualquier usuario».
  */
 var ROOT = 'Gestionado Archivos';
-var VERSION = 3;
+var VERSION = 4;
 // ID de cliente de Gestionado (es público): solo se aceptan inicios de sesión emitidos para este sitio.
 var CLIENT_ID = '18740301115-uk8ads2rrp5r5vqmijbk03ijjng5mk5b.apps.googleusercontent.com';
 var BLANK = 'Voto en blanco';
@@ -40,7 +40,7 @@ var ACTIONS = {
   info: info, submit: submit, book: book,
   voteCode: voteCode, voteVerify: voteVerify, voteCast: voteCast,
   instPublic: instPublic, instLogin: instLogin, instMe: instMe, lab: lab,
-  instScan: instScan, instImport: instImport
+  instScan: instScan, instImport: instImport, horario: horario
 };
 
 // ---------- utilidades ----------
@@ -108,11 +108,36 @@ function validate(fields, body) {
     if (f.type === 'number' && !/^-?\d+([.,]\d+)?$/.test(v)) e = 'Ingresá un número.';
     if (f.type === 'date' && !/^\d{4}-\d{2}-\d{2}$/.test(v)) e = 'Fecha inválida.';
     if ((f.type === 'select' || f.type === 'radio') && (f.options || []).indexOf(v) < 0) e = 'Elegí una de las opciones.';
+    if (f.type === 'horario' && !horarioOk(v, f)) e = 'Marcá tu disponibilidad en la grilla.';
     if (e) { errors[f.id] = e; bad = true; }
     values.push(v);
   });
   if (bad) throw fail('Revisá los datos marcados.', errors);
   return values;
+}
+
+// Disponibilidad horaria: un carácter por módulo (s, p o n) y los días separados por «|».
+// Las dimensiones salen siempre del campo guardado, nunca de lo que envía el navegador.
+function horarioOk(v, f) {
+  var d = Array.isArray(f.days) ? Math.min(f.days.length, 7) : 0, p = Array.isArray(f.periods) ? Math.min(f.periods.length, 20) : 0;
+  if (!d || !p) return false;
+  return new RegExp('^[spn]{' + p + '}(\\|[spn]{' + p + '}){' + (d - 1) + '}$').test(v);
+}
+
+// ---------- horario publicado (solo lectura) ----------
+// Devuelve un archivo JSON del Drive del organizador solo si el propio archivo dice que está compartido.
+function horario(req) {
+  var no = 'Este horario no está publicado.', id = str(req.f, 100), parsed = null;
+  if (!/^[\w-]{10,80}$/.test(id)) throw fail(no);
+  try {
+    var file = DriveApp.getFileById(id);
+    if (file.isTrashed() || file.getSize() > 5 * 1024 * 1024) throw new Error('no');
+    var text = file.getBlob().getDataAsString();
+    if (text.length > 5 * 1024 * 1024) throw new Error('no');
+    parsed = JSON.parse(text);
+  } catch (err) { throw fail(no); }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed) || parsed.schema !== 1 || parsed.shared !== true) throw fail(no);
+  return { project: parsed };
 }
 
 // ---------- información pública de un módulo ----------

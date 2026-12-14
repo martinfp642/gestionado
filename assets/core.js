@@ -8,7 +8,9 @@
   G.$$ = (s, el) => Array.from((el || document).querySelectorAll(s));
   G.BLANK = 'Voto en blanco';
   G.FIELD_TYPES = { text: 'Texto corto', textarea: 'Texto largo', email: 'Correo electrónico', tel: 'Teléfono', number: 'Número', date: 'Fecha',
-    select: 'Lista desplegable', radio: 'Opción única', checkbox: 'Casilla de aceptación' };
+    select: 'Lista desplegable', radio: 'Opción única', checkbox: 'Casilla de aceptación', horario: 'Disponibilidad horaria' };
+  // Grilla semanal por defecto del campo «Disponibilidad horaria».
+  G.HORARIO_DEFAULT = { days: ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes'], periods: Array.from({ length: 10 }, (_, i) => ({ name: String(i + 1), start: '', end: '' })) };
   G.TYPE_META = {
     form: { label: 'Formulario', icon: 'forms', sheet: 'Respuestas' },
     turnos: { label: 'Agenda de turnos', icon: 'calendar-time', sheet: 'Respuestas' },
@@ -28,7 +30,7 @@
     Preparador: 'Además mantiene el inventario, prepara las solicitudes y lleva la bitácora de sus laboratorios.',
     Admin: 'Como Preparador, pero en todos los laboratorios.',
   };
-  G.CONNECTOR = 3; // versión del conector que necesita esta versión del sitio
+  G.CONNECTOR = 4; // versión del conector que necesita esta versión del sitio
   G.RESERVED = ['app', 'r', 'e', 'assets', 'vendor', 'privacidad', 'condiciones', 'plantillas', 'apps-script', 'test', 'secretaria', 'horarios', 'www', 'admin', 'index', '404'];
   // Sistemas de una institución: cada uno se abre aparte, con su propio menú.
   G.SYSTEMS = {
@@ -74,7 +76,57 @@
   };
 
   // ---- Campos de formulario público ----
+  // Disponibilidad horaria: un carácter por módulo (s puedo, p prefiero que no, n no puedo), días separados por «|».
+  const H_STATES = { s: { text: 'puedo', sym: '✓' }, p: { text: 'prefiero que no', sym: '~' }, n: { text: 'no puedo', sym: '✕' } };
+  const hDims = (f) => ({ days: (Array.isArray(f && f.days) ? f.days : []).slice(0, 7), periods: (Array.isArray(f && f.periods) ? f.periods : []).slice(0, 20) });
+  G.horarioValid = (v, f) => { const { days, periods } = hDims(f); return days.length > 0 && periods.length > 0 && new RegExp(`^[spn]{${periods.length}}(\\|[spn]{${periods.length}}){${days.length - 1}}$`).test(String(v == null ? '' : v)); };
+  G.horarioEmpty = (f) => { const { days, periods } = hDims(f); return days.map(() => 's'.repeat(periods.length)).join('|'); };
+  // Resumen legible: «Lu: no 1-3 · Vi: prefiere no 9-10» o «Sin restricciones».
+  G.horarioText = (value, field) => {
+    const v = String(value == null ? '' : value).trim();
+    if (!v) return '';
+    if (!/^[spn]+(\|[spn]+)*$/.test(v)) return v;
+    const { days, periods } = hDims(field), words = { p: 'prefiere no', n: 'no' };
+    const pn = (j) => String((periods[j] && periods[j].name) || j + 1), out = [];
+    v.split('|').forEach((row, d) => {
+      const parts = [];
+      for (let j = 0; j < row.length; j++) {
+        const c = row[j]; if (c === 's') continue;
+        let k = j; while (k + 1 < row.length && row[k + 1] === c) k++;
+        parts.push(`${words[c]} ${k > j ? pn(j) + '-' + pn(k) : pn(j)}`); j = k;
+      }
+      if (parts.length) out.push(`${String(days[d] || 'Día ' + (d + 1)).slice(0, 2)}: ${parts.join(', ')}`);
+    });
+    return out.length ? out.join(' · ') : 'Sin restricciones';
+  };
+  const horarioHtml = (f, v, err) => {
+    const { days, periods } = hDims(f), id = e(f.id), rows = (G.horarioValid(v, f) ? String(v) : G.horarioEmpty(f)).split('|');
+    if (!days.length || !periods.length) return `<div class="mb-3"><div class="form-label">${e(f.label)}</div><div class="text-secondary">Esta grilla todavía no tiene días ni módulos.</div></div>`;
+    const cell = (d, j) => { const s = rows[d][j], pre = `${days[d]}, módulo ${periods[j].name || j + 1}`;
+      return `<td><button type="button" class="horario-cell" data-hs="${s}" data-pre="${e(pre)}" aria-label="${e(pre + ': ' + H_STATES[s].text)}">${H_STATES[s].sym}</button></td>`; };
+    return `<div class="mb-3 horario-field" data-horario><div class="form-label ${f.required ? 'required' : ''}" id="${id}-l">${e(f.label)}</div>
+      <input type="hidden" name="${id}" value="${e(rows.join('|'))}">
+      <div class="horario-legend" aria-hidden="true">${Object.entries(H_STATES).map(([k, s]) => `<span><span class="horario-cell" data-hs="${k}">${s.sym}</span> ${s.text.charAt(0).toUpperCase() + s.text.slice(1)}</span>`).join('')}</div>
+      <div class="form-hint mb-2">Tocá cada casilla para cambiarla: puedo → prefiero que no → no puedo.</div>
+      <div class="horario-scroll ${err ? 'is-invalid' : ''}" role="group" aria-labelledby="${id}-l" tabindex="0"><table class="horario-grid"><thead><tr><th scope="col">Día</th>
+        ${periods.map((p, j) => `<th scope="col">${e(p.name || j + 1)}${p.start || p.end ? `<small>${e(p.start || '')} - ${e(p.end || '')}</small>` : ''}</th>`).join('')}<th scope="col">Todo el día</th></tr></thead>
+        <tbody>${days.map((day, d) => `<tr><th scope="row">${e(day)}</th>${periods.map((_, j) => cell(d, j)).join('')}
+          <td><button type="button" class="btn btn-sm horario-all" data-hall aria-label="${e(day)}: cambiar todo el día">Todo</button></td></tr>`).join('')}</tbody></table></div>
+      ${err ? `<div class="invalid-feedback d-block">${e(err)}</div>` : ''}</div>`;
+  };
+  // Un solo listener para todas las grillas: cada casilla rota s → p → n → s y actualiza el campo oculto.
+  document.addEventListener('click', (ev) => {
+    const t = ev.target instanceof Element ? ev.target : null, btn = t && t.closest('button.horario-cell, button.horario-all'), box = btn && btn.closest('[data-horario]');
+    if (!box) return;
+    const next = (s) => ({ s: 'p', p: 'n', n: 's' })[s] || 's';
+    const set = (b, s) => { b.dataset.hs = s; b.textContent = H_STATES[s].sym; b.setAttribute('aria-label', `${b.dataset.pre}: ${H_STATES[s].text}`); };
+    if (btn.classList.contains('horario-cell')) set(btn, next(btn.dataset.hs));
+    else { const cells = G.$$('button.horario-cell', btn.closest('tr')), first = cells[0] ? cells[0].dataset.hs : 's', s = cells.every((b) => b.dataset.hs === first) ? next(first) : 'n'; cells.forEach((b) => set(b, s)); }
+    const input = G.$('input[type=hidden]', box);
+    if (input) input.value = G.$$('tbody tr', box).map((tr) => G.$$('button.horario-cell', tr).map((b) => b.dataset.hs).join('')).join('|');
+  });
   G.fieldHtml = (f, v = '', err = '') => {
+    if (f.type === 'horario') return horarioHtml(f, v, err);
     const req = f.required ? 'required' : '', inv = err ? 'is-invalid' : '';
     let body;
     if (f.type === 'checkbox') {

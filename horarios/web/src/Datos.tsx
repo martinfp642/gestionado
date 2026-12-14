@@ -1,5 +1,8 @@
-import { useState, type ReactNode } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
+import { Asistente } from './Asistente';
+import { importCsv } from './formatos';
 import { useStore } from './store';
+import { Aspiracion } from './Nube';
 import { PALETTE, uid, type Klass, type Lesson, type Project } from './modelo';
 
 type Lists = 'subjects' | 'teachers' | 'classes' | 'rooms' | 'lessons';
@@ -63,13 +66,13 @@ function Materias({ p }: { p: Project }) {
 }
 function Docentes({ p }: { p: Project }) {
   const [open, setOpen] = useState('');
-  return <Tabla head={['Docente', 'Sigla', 'Máx. seguidos', 'Horas', 'Disponibilidad']} addLabel="Docente" onAdd={() => add('teachers', { id: uid('t'), name: '', short: '', off: [], avoid: [], maxConsec: 0 })}>
+  return <><Aspiracion p={p} /><Tabla head={['Docente', 'Sigla', 'Máx. seguidos', 'Horas', 'Disponibilidad']} addLabel="Docente" onAdd={() => add('teachers', { id: uid('t'), name: '', short: '', off: [], avoid: [], maxConsec: 0 })}>
     {p.teachers.map((t) => <tr key={t.id}><td><Txt v={t.name} w="15rem" ph="Apellido, Nombre" on={(v) => upd('teachers', t.id, { name: v })} /></td><td><Txt v={t.short} w="6rem" on={(v) => upd('teachers', t.id, { short: v })} /></td>
       <td><Num v={t.maxConsec} max={20} label="Máximo de módulos seguidos (0 = sin límite)" on={(v) => upd('teachers', t.id, { maxConsec: v })} /></td><td className="n">{hoursOf(p, (l) => l.teachers.includes(t.id))}</td>
       <td><button className="btn chico" onClick={() => setOpen(open === t.id ? '' : t.id)}>{t.off.length || t.avoid.length ? `${t.off.length} no · ${t.avoid.length} mejor no` : 'Siempre'} {open === t.id ? '▴' : '▾'}</button>
         {open === t.id && <Disponibilidad p={p} off={t.off} avoid={t.avoid} on={(off, avoid) => upd('teachers', t.id, { off, avoid })} />}</td>
       <td><Borrar on={() => del('teachers', t.id)} /></td></tr>)}
-  </Tabla>;
+  </Tabla></>;
 }
 function Divisiones({ k }: { k: Klass }) {
   // cada división parte al grupo en subgrupos que tienen clase al mismo tiempo (por ejemplo, dos niveles de Inglés)
@@ -94,7 +97,8 @@ function Salones({ p }: { p: Project }) {
   </Tabla>;
 }
 function Lecciones({ p }: { p: Project }) {
-  const [f, setF] = useState(p.classes[0] ? 'k:' + p.classes[0].id : ''), id = f.slice(2);
+  const [f, setF] = useState(p.classes[0] ? 'k:' + p.classes[0].id : ''), id = f.slice(2), file = useRef<HTMLInputElement>(null);
+  const csv = async (x: File) => { try { const r = importCsv(new TextDecoder().decode(await x.arrayBuffer()), p); st().change(() => r.project); st().say(r.notes.join(' ') || 'Planilla importada.'); setF(''); } catch (e) { st().say(e instanceof Error ? e.message : String(e)); } };
   const rows = p.lessons.filter((l) => !f || (f[0] === 'k' ? l.classes.includes(id) : l.teachers.includes(id))), shown = rows.slice(0, 300);
   const T = p.teachers.map((t) => ({ id: t.id, label: t.name || t.short })), K = p.classes.map((k) => ({ id: k.id, label: k.name })), R = p.rooms.map((r) => ({ id: r.id, label: r.name || r.short }));
   const groups = (l: Lesson) => p.classes.filter((k) => l.classes.includes(k.id)).flatMap((k) => k.divisions.flatMap((d) => d.groups.map((g) => ({ id: g.id, label: (l.classes.length > 1 ? k.name + ' · ' : '') + g.name }))));
@@ -110,16 +114,18 @@ function Lecciones({ p }: { p: Project }) {
         <td><Num v={l.count} max={40} label="Veces por semana" on={(v) => upd('lessons', l.id, { count: v })} /></td><td><Num v={l.duration} min={1} max={p.periods.length} label="Módulos seguidos" on={(v) => upd('lessons', l.id, { duration: v })} /></td>
         <td><Multi options={R} value={l.rooms} empty="Cualquiera" on={(v) => upd('lessons', l.id, { rooms: v })} /></td><td><Borrar on={() => del('lessons', l.id)} /></td></tr>; })}
     </Tabla>
+    <p className="linea"><button className="btn chico" onClick={() => file.current?.click()}>Importar planilla (.csv)</button><span className="ayuda">Columnas: Materia; Docente; Grupo; Veces; Módulos; Salón. Lo que no exista se crea.</span>
+      <input ref={file} type="file" accept=".csv,.tsv,.txt,text/csv" hidden onChange={(e) => { const x = e.target.files?.[0]; e.target.value = ''; if (x) csv(x); }} /></p>
     {rows.length > shown.length && <p className="ayuda">Se muestran las primeras {shown.length}. Elegí un grupo o un docente para ver el resto.</p>}
     <p className="ayuda">Una lección de 5 horas con un bloque doble se carga en dos renglones: uno de 1 vez × 2 módulos y otro de 3 veces × 1 módulo.</p></>;
 }
 
-const SECTIONS = [['estructura', 'Días y módulos'], ['materias', 'Materias'], ['docentes', 'Docentes'], ['grupos', 'Grupos'], ['salones', 'Salones'], ['lecciones', 'Lecciones']] as const;
+const SECTIONS = [['estructura', 'Días y módulos'], ['materias', 'Materias'], ['docentes', 'Docentes'], ['grupos', 'Grupos'], ['salones', 'Salones'], ['lecciones', 'Lecciones'], ['asistente', 'Asistente']] as const;
 export function Datos() {
   const p = useStore((s) => s.project)!, [sec, setSec] = useState<(typeof SECTIONS)[number][0]>('lecciones');
   const count: Record<string, number> = { materias: p.subjects.length, docentes: p.teachers.length, grupos: p.classes.length, salones: p.rooms.length, lecciones: p.lessons.length };
   return <main className="datos">
     <nav className="sub">{SECTIONS.map(([k, t]) => <button key={k} className={sec === k ? 'activa' : ''} onClick={() => setSec(k)}>{t}{count[k] != null && <small>{count[k]}</small>}</button>)}</nav>
-    {sec === 'estructura' ? <Estructura p={p} /> : sec === 'materias' ? <Materias p={p} /> : sec === 'docentes' ? <Docentes p={p} /> : sec === 'grupos' ? <Grupos p={p} /> : sec === 'salones' ? <Salones p={p} /> : <Lecciones p={p} />}
+    {sec === 'estructura' ? <Estructura p={p} /> : sec === 'materias' ? <Materias p={p} /> : sec === 'docentes' ? <Docentes p={p} /> : sec === 'grupos' ? <Grupos p={p} /> : sec === 'salones' ? <Salones p={p} /> : sec === 'asistente' ? <div className="asistente-caja"><Asistente /></div> : <Lecciones p={p} />}
   </main>;
 }

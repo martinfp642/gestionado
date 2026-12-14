@@ -159,3 +159,22 @@ body.anon #side-toggle { display:none; }
 .gst-modal .modal-title { font-size:1.25rem; margin:0; }
 .gst-modal .modal-body { padding:1.25rem; }
 .gst-modal .modal-footer { display:flex; align-items:center; gap:.5rem; padding:.9rem 1.25rem; border-top:1px solid var(--gst-line); background:var(--tblr-bg-surface-tertiary); border-radius:0 0 8px 8px; }
+/* Campo «Disponibilidad horaria»: la grilla se desplaza dentro del campo, no la página */
+.horario-field { min-width:0; max-width:100%; }
+.horario-scroll { overflow-x:auto; max-width:100%; border:1px solid var(--gst-line); border-radius:8px; -webkit-overflow-scrolling:touch; }
+.horario-scroll.is-invalid { border-color:var(--tblr-danger); }
+.horario-scroll:focus-visible { outline:2px solid var(--tblr-primary); outline-offset:2px; }
+.horario-grid { border-collapse:separate; border-spacing:0; width:max-content; min-width:100%; }
+.horario-grid th, .horario-grid td { padding:.2rem; text-align:center; vertical-align:middle; font-size:.8125rem; }
+.horario-grid thead th { font-weight:700; white-space:nowrap; border-bottom:1px solid var(--gst-line); padding:.35rem .25rem; }
+.horario-grid thead th small { display:block; font-weight:400; font-size:.6875rem; color:var(--gst-muted); }
+.horario-grid tbody th, .horario-grid thead th:first-child { position:sticky; left:0; z-index:1; background:var(--gst-white, #fff); text-align:left; white-space:nowrap; padding-left:.6rem; padding-right:.6rem; }
+.horario-cell { display:inline-flex; align-items:center; justify-content:center; width:2.5rem; height:2.5rem; padding:0; border:1px solid transparent; border-radius:6px; font-weight:700; font-size:1rem; line-height:1; cursor:pointer; }
+.horario-cell[data-hs="s"] { background:#dff3e3; color:#1c6b33; border-color:#9fd3ac; }
+.horario-cell[data-hs="p"] { background:#fff1c9; color:#7a5200; border-color:#e6c766; border-style:dashed; }
+.horario-cell[data-hs="n"] { background:#f9d9d9; color:#9b1c1c; border-color:#e19a9a; }
+button.horario-cell:focus-visible { outline:2px solid var(--tblr-primary); outline-offset:1px; }
+.horario-legend { display:flex; flex-wrap:wrap; gap:.4rem 1rem; margin-bottom:.35rem; font-size:.8125rem; }
+.horario-legend > span { display:inline-flex; align-items:center; gap:.35rem; }
+.horario-legend .horario-cell { width:1.5rem; height:1.5rem; font-size:.8125rem; cursor:default; }
+.horario-all { white-space:nowrap; }

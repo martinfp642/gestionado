@@ -34,6 +34,15 @@ Cada herramienta es una hoja de cálculo en el Drive del organizador: la hoja vi
 El panel muestra los pasos en **Conector**: crear un proyecto en script.google.com, pegar `apps-script/Code.gs`,
 **Implementar → Aplicación web** («Ejecutar como: Yo», «Acceso: Cualquier usuario») y pegar la URL en el panel.
 
+## Disponibilidad horaria (campo de formulario)
+
+Los formularios y agendas tienen un tipo de campo **Disponibilidad horaria**: una grilla semanal (hasta 7 días y 20 módulos, que se
+definen al configurar el campo) donde cada docente marca, casilla por casilla, si *puede*, *prefiere que no* o *no puede*. En la hoja
+se guarda un código compacto: una letra por módulo (`s`, `p`, `n`) y los días separados por `|`, por ejemplo `ssp|nns`; el panel lo
+muestra resumido («Lu: no 1-3 · Vi: prefiere no 9-10»). El conector también puede devolver un horario publicado (acción `horario`):
+lee un archivo JSON del Drive del organizador y lo entrega solo si el propio archivo dice `"schema": 1` y `"shared": true`.
+Para todo esto **el conector tiene que ser la versión 4** (panel → *Conector* → *Actualizar el conector*).
+
 ## Institución: equipo, roles y laboratorios
 
 Además de los proyectos, cada organizador puede crear **una institución** (panel → barra lateral → *Institución*):

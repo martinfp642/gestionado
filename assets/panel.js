@@ -267,7 +267,10 @@
   async function viewModule(id) {
     const m = await loadModule(id), c = m.meta.config;
     if (m.meta.type === 'votacion') return viewVote(m);
-    const rows = await D.readSheet(id, 'Respuestas'), headers = rows[0] || G.headers(m.meta.type, c), data = rows.slice(1);
+    const rows = await D.readSheet(id, 'Respuestas'), headers = rows[0] || G.headers(m.meta.type, c), off = m.meta.type === 'turnos' ? 4 : 1;
+    // En pantalla, la disponibilidad horaria se muestra resumida; la hoja y el CSV conservan el código original.
+    const grids = (c.fields || []).map((f, i) => [f, off + i]).filter(([f, col]) => f.type === 'horario' && headers[col] === f.label);
+    const data = rows.slice(1).map((r) => { if (!grids.length) return r; const x = r.slice(); grids.forEach(([f, col]) => { if (x[col]) x[col] = G.horarioText(x[col], f); }); return x; });
     let body;
     if (m.meta.type === 'turnos') {
       const taken = {}; data.forEach((r) => { const k = `${r[2]} ${r[3]}`; taken[k] = (taken[k] || 0) + 1; });
@@ -433,7 +436,10 @@
         <div class="col-auto"><label class="form-check mb-0"><input class="form-check-input" type="checkbox" data-k="required" ${f.required ? 'checked' : ''} ${dis}><span class="form-check-label">Obligatorio</span></label></div>
         <div class="col-auto btn-list flex-nowrap">${[['arrow-up', 'Subir', 'up', i === 0], ['arrow-down', 'Bajar', 'down', i === fields.length - 1], ['trash', 'Quitar campo', 'del', false]]
           .map(([icon, t, act, off]) => `<button type="button" class="btn btn-icon btn-sm" data-act="${act}" title="${t}" aria-label="${t}" ${off || locked ? 'disabled' : ''}><i class="ti ti-${icon}"></i></button>`).join('')}</div></div>
-        ${f.type === 'select' || f.type === 'radio' ? `<textarea class="form-control mt-2" rows="3" data-k="options" placeholder="Opciones, una por línea" aria-label="Opciones" ${dis}>${e((f.options || []).join('\n'))}</textarea>` : ''}</div>`).join('');
+        ${f.type === 'select' || f.type === 'radio' ? `<textarea class="form-control mt-2" rows="3" data-k="options" placeholder="Opciones, una por línea" aria-label="Opciones" ${dis}>${e((f.options || []).join('\n'))}</textarea>` : ''}
+        ${f.type === 'horario' ? `<div class="mt-2"><label class="form-label mb-1" for="hd${i}">Días (separados por coma)</label><input class="form-control" id="hd${i}" data-k="days" value="${e((f.days || []).join(', '))}" ${dis}>
+          <label class="form-label mb-1 mt-2" for="hp${i}">Módulos, uno por línea: nombre, desde, hasta</label><textarea class="form-control" id="hp${i}" rows="5" data-k="periods" placeholder="1, 07:30, 08:15" ${dis}>${e((f.periods || []).map((p) => [p.name, p.start, p.end].filter(Boolean).join(', ')).join('\n'))}</textarea>
+          <div class="form-hint">Hasta 7 días y 20 módulos. Los horarios son opcionales. Cada docente marca en una grilla si puede, prefiere que no o no puede.</div></div>` : ''}</div>`).join('');
     };
     const lay = $('#layout');
     if (lay) {
@@ -447,8 +453,11 @@
       if (mv) mv.onclick = () => { moving = !moving; mv.setAttribute('aria-pressed', moving); mv.classList.toggle('btn-primary', moving);
         mv.innerHTML = moving ? '<i class="ti ti-check me-1"></i>Listo' : '<i class="ti ti-arrows-move me-1"></i>Mover bloques'; $('#move-hint').hidden = !moving; addBtn.hidden = moving; renderFields(); };
       box.oninput = (ev) => { const row = ev.target.closest('[data-i]'), k = ev.target.dataset.k; if (!row || !k) return; const f = fields[row.dataset.i];
-        if (k === 'required') f.required = ev.target.checked; else if (k === 'options') f.options = ev.target.value.split('\n').map((s) => s.trim()).filter(Boolean); else f[k] = ev.target.value;
-        if (k === 'type') renderFields(); };
+        if (k === 'required') f.required = ev.target.checked; else if (k === 'options') f.options = ev.target.value.split('\n').map((s) => s.trim()).filter(Boolean);
+        else if (k === 'days') f.days = ev.target.value.split(',').map((s) => s.trim()).filter(Boolean);
+        else if (k === 'periods') f.periods = ev.target.value.split('\n').map((l) => l.split(',').map((s) => s.trim())).filter((x) => x[0]).map(([name, start, end]) => ({ name, start: start || '', end: end || '' }));
+        else f[k] = ev.target.value;
+        if (k === 'type') { if (f.type === 'horario' && !(f.days || []).length) Object.assign(f, JSON.parse(JSON.stringify(G.HORARIO_DEFAULT))); renderFields(); } };
       box.onclick = (ev) => { const b = ev.target.closest('[data-act]'); if (!b) return; const i = Number(b.closest('[data-i]').dataset.i), a = b.dataset.act;
         if (a === 'del') fields.splice(i, 1); else { const j = a === 'up' ? i - 1 : i + 1; [fields[i], fields[j]] = [fields[j], fields[i]]; } renderFields(); };
       const add = $('#add-field'); if (add) add.onclick = () => { fields.push({ label: '', type: 'text', required: false, options: [] }); renderFields(); $$('[data-k=label]', box).pop().focus(); };
@@ -460,7 +469,16 @@
       if (type === 'votacion') { if (!locked) { n.question = s('question', 300); n.options = [...new Set(lines('options'))].slice(0, 50); n.allowBlank = Boolean(fd.get('allowBlank')); } }
       else {
         const kept = fields.filter((f) => f.label.trim()).slice(0, 40); origins = kept.map((f) => (f._o == null ? null : f._o));
-        n.fields = kept.map((f, i) => ({ id: 'c' + (i + 1), label: f.label.trim().slice(0, 200), type: G.FIELD_TYPES[f.type] ? f.type : 'text', required: Boolean(f.required), options: (f.options || []).slice(0, 50) }));
+        const hhmm = (t) => (/^\d{1,2}:\d{2}$/.test(String(t || '').trim()) ? String(t).trim() : '');
+        n.fields = kept.map((f, i) => {
+          const o = { id: 'c' + (i + 1), label: f.label.trim().slice(0, 200), type: G.FIELD_TYPES[f.type] ? f.type : 'text', required: Boolean(f.required), options: (f.options || []).slice(0, 300) };
+          if (o.type === 'horario') { // la grilla conserva sus días y módulos; si quedó vacía, vuelve a la de por defecto
+            const days = (Array.isArray(f.days) ? f.days : []).map((d) => String(d).trim().slice(0, 30)).filter(Boolean).slice(0, 7);
+            const periods = (Array.isArray(f.periods) ? f.periods : []).filter((p) => p && String(p.name == null ? '' : p.name).trim()).slice(0, 20).map((p) => ({ name: String(p.name).trim().slice(0, 20), start: hhmm(p.start), end: hhmm(p.end) }));
+            o.days = days.length ? days : G.HORARIO_DEFAULT.days.slice(); o.periods = periods.length ? periods : G.HORARIO_DEFAULT.periods.map((p) => ({ ...p }));
+          }
+          return o;
+        });
         if (type === 'turnos') {
           n.layout = layout; n.info = s('info', 3000); n.docs = lines('docs'); n.linksNote = s('linksNote', 600);
           const urls = fd.getAll('link_url');

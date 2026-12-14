@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState, type CSSProperties } from 'react';
 import { isRunning, useStore } from './store';
 import { applySolution, compile, index, ink, WEIGHT_LABELS, type Index, type Placed, type Project, type Teacher, type Weights } from './modelo';
+import { exportIcal } from './formatos';
+import { download } from './util';
 import { blockers, evaluate, probe, type Blockers, type Probe, type Report } from './motor';
 
 export type Kind = 'clase' | 'docente' | 'salon' | 'mural';
@@ -155,10 +157,15 @@ export function Imprimir() {
   const list = kind === 'docente' ? p.teachers.map((t) => ({ id: t.id, label: t.name })) : kind === 'salon' ? p.rooms.map((r) => ({ id: r.id, label: r.name })) : kind === 'clase' ? p.classes.map((k) => ({ id: k.id, label: k.name })) : p.days.map((d, i) => ({ id: String(i), label: d.name }));
   const sheets = list.filter((x) => !who || x.id === who), when = new Date().toLocaleDateString('es-UY');
   const names = new Map(p.subjects.map((s) => [s.short || s.name, s.name] as const));
+  const monday = () => { const d = new Date(); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return d.toISOString().slice(0, 10); }, [from, setFrom] = useState(monday), [until, setUntil] = useState(() => new Date().getFullYear() + '-12-15');
+  const ical = () => { if (kind !== 'clase' && kind !== 'docente') return; const d = new Date(from + 'T12:00:00'); if (Number.isNaN(d.getTime()) || d.getDay() !== 1 || !(until > from)) { useStore.getState().say('Elegí un lunes como comienzo y una fecha de fin posterior.'); return; }
+    download((list.find((x) => x.id === who)?.label || 'horario').replace(/[^\w° -]/g, '') + '.ics', exportIcal(p, kind, who, from, until), 'text/calendar'); };
   return <main className="imprimir">
     <div className="herr no-imprimir"><div className="vistas"><div className="seg">{KINDS.map(([k, t]) => <button key={k} className={kind === k ? 'activa' : ''} onClick={() => { setKind(k); setWho(''); }}>{t}</button>)}</div>
       <select className="in" value={who} aria-label="Qué imprimir" onChange={(e) => setWho(e.target.value)}><option value="">Todos ({list.length} hojas)</option>{list.map((x) => <option key={x.id} value={x.id}>{x.label}</option>)}</select>
       <button className="btn primario" onClick={() => window.print()}>Imprimir o guardar como PDF</button></div>
+      {who && (kind === 'clase' || kind === 'docente') && <p className="linea"><label>Calendario desde el lunes <input className="in" type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></label><label>hasta <input className="in" type="date" value={until} onChange={(e) => setUntil(e.target.value)} /></label>
+        <button className="btn" onClick={ical}>Descargar calendario (.ics)</button><span className="ayuda">Para Google Calendar, Outlook o el teléfono.</span></p>}
       <p className="ayuda">Se imprime una hoja apaisada por cada uno. En el cuadro de impresión elegí «Guardar como PDF» y activá «Gráficos de fondo» para que salgan los colores.</p></div>
     {sheets.map((x) => <section className="hoja" key={x.id} data-kind={kind}>
       <header><span>{p.school || p.name}</span><h2>{kind === 'docente' ? 'Profesor ' : kind === 'mural' ? 'Horario del ' : ''}{x.label}</h2></header>

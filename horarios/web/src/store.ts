@@ -5,7 +5,7 @@ import { evaluate, Portfolio, type Progress } from './motor';
 import { dbAll, dbDel, dbPut } from './db';
 
 interface Store {
-  project: Project | null; past: Project[]; future: Project[]; list: Project[]; gen: Progress | null; notice: string;
+  project: Project | null; past: Project[]; future: Project[]; list: Project[]; gen: Progress | null; notice: string; readonly: boolean;
   load(): Promise<void>; open(p: Project): void; close(): void; remove(id: string): void; say(m: string): void;
   change(fn: (p: Project) => Project, tag?: string): void; quiet(fn: (p: Project) => Project): void; undo(): void; redo(): void;
   generate(fromCurrent: boolean): void; pause(): void; resume(): void; stop(): void;
@@ -24,18 +24,18 @@ function clean(p: Project): Project {
 }
 
 export const useStore = create<Store>((set, get) => {
-  const persist = () => { if (saveTimer) clearTimeout(saveTimer); saveTimer = setTimeout(() => { const p = get().project; if (!p) return; dbPut(p).then(() => set((s) => ({ list: [p, ...s.list.filter((x) => x.id !== p.id)] }))).catch(() => get().say('No se pudo guardar en este navegador.')); }, 500); };
+  const persist = () => { if (get().readonly) return; if (saveTimer) clearTimeout(saveTimer); saveTimer = setTimeout(() => { const p = get().project; if (!p) return; dbPut(p).then(() => set((s) => ({ list: [p, ...s.list.filter((x) => x.id !== p.id)] }))).catch(() => get().say('No se pudo guardar en este navegador.')); }, 500); };
   const flush = () => { applyTimer = null; const sol = pending, p = get().project; pending = null; if (!sol || !p) return; set({ project: applySolution(p, genCards, sol) }); persist(); };
   const portfolio = new Portfolio((prog, sol) => { set({ gen: prog }); if (sol) { pending = sol; if (!applyTimer) applyTimer = setTimeout(flush, 200); } }, (m) => { get().stop(); get().say('El motor falló: ' + m); });
   return {
-    project: null, past: [], future: [], list: [], gen: null, notice: '',
+    project: null, past: [], future: [], list: [], gen: null, notice: '', readonly: false,
     async load() { try { const all = await dbAll(); set({ list: all.sort((a, b) => (a.updated < b.updated ? 1 : -1)) }); } catch { /* sin almacenamiento local: se trabaja en memoria */ } },
     open(p) { get().stop(); set({ project: clean(validateProject(p)), past: [], future: [], gen: null }); persist(); },
     close() { get().stop(); const p = get().project; if (p) dbPut(p).catch(() => {}); set({ project: null, past: [], future: [], gen: null }); get().load(); },
     remove(id) { dbDel(id).catch(() => {}); set((s) => ({ list: s.list.filter((x) => x.id !== id) })); },
     say(m) { set({ notice: m }); if (m) setTimeout(() => { if (get().notice === m) set({ notice: '' }); }, 6000); },
     change(fn, tag) {
-      const p = get().project; if (!p) return; if (get().gen) get().stop();
+      const p = get().project; if (!p || get().readonly) return; if (get().gen) get().stop();
       const next = clean({ ...fn(p), updated: new Date().toISOString() }), now = Date.now(), merge = Boolean(tag) && tag === lastTag && now - lastAt < 1500;
       lastTag = tag || ''; lastAt = now;
       set((s) => ({ project: next, past: merge ? s.past : [...s.past.slice(-80), p], future: [], gen: null })); persist();

@@ -12,6 +12,7 @@
     (fields || []).forEach((f) => {
       const v = f.type === 'checkbox' ? (body[f.id] ? 'Sí' : '') : String(body[f.id] == null ? '' : body[f.id]).trim();
       if (!v) { if (f.required) errors[f.id] = 'Este dato es obligatorio.'; return; }
+      if (f.type === 'horario' && !G.horarioValid(v, f)) errors[f.id] = 'Marcá tu disponibilidad en la grilla.';
       if (f.type === 'email' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)) errors[f.id] = 'El correo no parece válido.';
       if (f.type === 'number' && !/^-?\d+([.,]\d+)?$/.test(v)) errors[f.id] = 'Ingresá un número.';
     });

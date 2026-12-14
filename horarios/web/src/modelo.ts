@@ -17,6 +17,10 @@ export interface Project {
   days: Day[]; periods: Period[]; noSpan: number[];
   subjects: Subject[]; teachers: Teacher[]; classes: Klass[]; rooms: Room[]; lessons: Lesson[]; cards: Card[];
   weights: Weights;
+  /** Publicado: quien tenga el enlace de solo lectura puede verlo. */
+  shared?: boolean;
+  /** Hoja del cuestionario de aspiración horaria. */
+  survey?: string;
 }
 
 export const WEIGHTS: Weights = { unplaced: 100000, class_gap: 1000, class_late_start: 60, teacher_gap: 30, teacher_day: 20, teacher_avoid: 40, teacher_consec: 50, repeat_day: 200, hard_late: 2 };
@@ -148,5 +152,6 @@ export function validateProject(raw: unknown): Project {
   const hl = has(lessons);
   const cards = arr<Card>(o.cards).slice(0, 100000).filter((c) => hl([c.lesson]).length).map((c) => ({ id: id(c.id, 'c'), lesson: T(c.lesson, 60), slot: c.slot == null ? null : (sl([c.slot])[0] ?? null), room: hr([c.room])[0] || null, fixed: Boolean(c.fixed) }));
   const w = (o.weights || {}) as Partial<Weights>, weights = { ...WEIGHTS }; (Object.keys(WEIGHTS) as (keyof Weights)[]).forEach((k) => { if (k !== 'unplaced') weights[k] = N(w[k], 0, 100000, WEIGHTS[k]); });
-  return syncCards({ schema: 1, id: T(o.id, 60).replace(/[^\w-]/g, '') || uid('h'), name: T(o.name) || 'Horario', school: T(o.school, 200), updated: T(o.updated, 40), days, periods, noSpan: arr<number>(o.noSpan).map(Number).filter((x) => Number.isInteger(x) && x >= 0 && x < periods.length), subjects, teachers, classes, rooms, lessons, cards, weights });
+  return syncCards({ schema: 1, id: T(o.id, 60).replace(/[^\w-]/g, '') || uid('h'), name: T(o.name) || 'Horario', school: T(o.school, 200), updated: T(o.updated, 40), days, periods, noSpan: arr<number>(o.noSpan).map(Number).filter((x) => Number.isInteger(x) && x >= 0 && x < periods.length), subjects, teachers, classes, rooms, lessons, cards, weights,
+    ...(o.shared === true ? { shared: true } : {}), ...(/^[\w-]{10,80}$/.test(T(o.survey)) ? { survey: T(o.survey) } : {}) });
 }

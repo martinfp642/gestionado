@@ -1,0 +1,22 @@
+/* Panel del asistente opcional. */
+.asistente { display: flex; flex-direction: column; gap: .45rem; }
+.asistente > * { margin: 0; }
+.asistente h3 small { font-weight: 400; font-size: .8rem; opacity: .7; }
+.asistente h4 { margin: 0; font-size: .9rem; }
+.asis-rot { font-size: .86rem; font-weight: 600; }
+.asis-texto { width: 100%; box-sizing: border-box; resize: vertical; min-height: 4.2rem; font: inherit; }
+.asis-clave { flex: 1 1 10rem; min-width: 0; font-family: ui-monospace, monospace; }
+.asis-aviso { border: 1px solid var(--borde); border-left: 4px solid var(--verde); background: var(--fondo); border-radius: 7px; padding: .6rem .75rem; font-size: .86rem; }
+.asis-aviso p { margin: .35rem 0; } .asis-aviso ul { margin: .2rem 0; padding-left: 1.1rem; }
+.asis-prop { border: 1px solid var(--borde); background: var(--fondo); border-radius: 7px; padding: .6rem .75rem; display: flex; flex-direction: column; gap: .45rem; }
+.asis-prop > * { margin: 0; }
+.asis-nota { white-space: pre-wrap; overflow-wrap: anywhere; font-size: .9rem; }
+.asis-ops { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: .3rem; font-size: .9rem; }
+.asis-ops label { display: flex; gap: .45rem; align-items: flex-start; cursor: pointer; overflow-wrap: anywhere; }
+.asis-ops input { margin-top: .2rem; flex: none; }
+.asis-error { color: var(--mal, #b3261e); font-size: .86rem; }
+.asis-ajustes { border-top: 1px solid var(--borde); padding-top: .45rem; }
+.asis-ajustes summary { cursor: pointer; font-size: .9rem; font-weight: 600; }
+.asis-ajustes > :not(summary) { margin: .4rem 0 0; }
+.asis-ajustes .asis-rot { display: block; }
+.asis-enlace { border: 0; background: none; padding: 0; color: inherit; text-decoration: underline; cursor: pointer; font: inherit; }

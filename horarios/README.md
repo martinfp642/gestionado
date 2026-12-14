@@ -18,7 +18,18 @@ Generador de horarios escolares que corre entero en el navegador. Se publica en 
 - Impresión (o PDF desde el navegador) por grupo, por docente, por salón y mural.
 - Importa y exporta «aSc Timetables XML» (en aSc: *Archivo → Exportar → aSc Timetables XML*) y el proyecto en `.json`.
   El formato `.roz` de aSc es cerrado y no se lee.
-- Los proyectos se guardan en el navegador (IndexedDB). No hay servidor ni seguimiento.
+- También importa archivos de FET (`.fet`) y planillas de lecciones (`.csv`), y exporta planillas por grupo o docente
+  y calendarios (`.ics`) para Google Calendar, Outlook o el teléfono.
+- **Aspiración horaria**: en *Datos → Docentes* se crea un cuestionario de Gestionado (queda en el proyecto
+  «Secretaría» del panel). Cada docente elige su nombre y marca en una grilla cuándo puede, cuándo prefiere que no y
+  cuándo no puede. *Traer respuestas* muestra quién respondió y quién falta, y carga lo elegido como disponibilidad.
+- **Google Drive** (opcional): guarda el horario en «Gestionado Archivos/Horarios» y sube los cambios solo. Con el
+  conector en versión 4 se puede publicar un **enlace de solo lectura** para ver e imprimir sin iniciar sesión.
+- **Asistente** (opcional, *Datos → Asistente*): con una clave propia de Anthropic, que queda solo en ese navegador,
+  convierte un pedido escrito («Acosta no puede los viernes») en cambios propuestos. Nunca arma el horario ni cambia
+  nada sin confirmación, y avisa qué datos se envían antes de usarlo.
+- **Sin conexión**: después de la primera visita la aplicación abre sin internet.
+- Los proyectos se guardan en el navegador (IndexedDB). No hay servidor propio ni seguimiento.
 
 ## El motor
 
@@ -65,7 +76,7 @@ solo la interfaz no hace falta Rust.
 
 ## Pendiente
 
-Guardado en Google Drive y enlace público de solo lectura, importación de FET y planillas, exportación a iCal y
-Hojas de cálculo, semanas alternadas, más restricciones (por ejemplo, máximo de horas por día), asistente opcional con
-clave propia, modo sin conexión. La lectura de archivos de aSc se probó con archivos armados según su formato
-publicado; falta validarla con una exportación real.
+- Semanas alternadas (A/B) y restricciones nuevas, como máximo de horas por día.
+- Las clases partidas se muestran en carriles, no en diagonal como en aSc.
+- Sin verificar contra el servicio real: inicio de sesión y Drive de Google, el conector, la llamada del asistente a
+  Anthropic, y la lectura de archivos reales de aSc y de FET (se probaron con archivos armados según sus formatos).
