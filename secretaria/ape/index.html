@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="es-UY">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<title>Calendario de APE · Gestionado</title>
+<link rel="icon" href="../horarios/icono.svg">
+<link rel="stylesheet" href="ape.css?v=1">
+</head>
+<body>
+<header class="barra">
+  <a class="marca" href="../../">gestionado</a>
+  <span class="donde">Secretaría · Calendario de APE</span>
+  <span class="hueco"></span>
+  <button class="btn" data-act="open">Abrir archivo</button>
+  <button class="btn" data-act="download">Guardar archivo</button>
+  <input id="file" type="file" accept=".json,application/json" hidden>
+</header>
+<main id="app"></main>
+<div id="toast" role="status" aria-live="polite"></div>
+<noscript><p style="padding:2rem">Esta herramienta necesita JavaScript.</p></noscript>
+<script src="motor.js?v=1"></script>
+<script src="ape.js?v=1"></script>
+</body>
+</html>

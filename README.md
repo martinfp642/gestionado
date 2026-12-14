@@ -69,6 +69,11 @@ bajo *Sistemas*, y se abren en una pestaña nueva.
 docentes, grupos y lecciones, el motor arma el horario y se imprime por grupo, por docente o como mural. Lee y escribe
 el «aSc Timetables XML» de aSc Horarios. El código está en [`horarios/`](horarios/README.md).
 
+**Secretaría → Calendario de APE.** Arma el calendario de los acompañamientos pedagógicos específicos (`/secretaria/ape/`):
+se cargan los días (con los que hay que evitar o agregar), los docentes con su disponibilidad y la lista de estudiantes con
+las materias que les quedaron. Ubica encuentros y desafíos sin que a ningún estudiante ni docente se le superpongan, deja
+moverlos a mano y saca una ficha por persona para imprimir. Es JavaScript sin compilar y los datos quedan solo en el navegador.
+
 **Configuración en un archivo.** *Institución → Exportar e importar* descarga un `.json` con nombre, laboratorios,
 módulos, miembros con roles y categorías (y, si se pide, los datos). El mismo archivo se puede importar en esta u otra
 cuenta, incluso para crear la institución desde cero.
