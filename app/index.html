@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="es-UY">
+<html lang="es-UY" data-bs-navbar-position="combined">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -7,15 +7,21 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%23293d32'/%3E%3Cpath d='M45 19H20V45H45V32H32' fill='none' stroke='%23f8f6ef' stroke-width='5' stroke-linejoin='round'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="../vendor/tabler/tabler.min.css">
 <link rel="stylesheet" href="../vendor/icons/tabler-icons.min.css">
-<link rel="stylesheet" href="../assets/gestionado.css?v=8">
+<link rel="stylesheet" href="../assets/gestionado.css?v=9">
 <meta name="robots" content="noindex">
 <title>Panel · Gestionado</title>
 </head>
 <body>
 <div class="page">
-  <header class="navbar navbar-expand-md d-print-none"><div class="container-xl">
+  <aside class="navbar navbar-vertical navbar-expand-lg d-print-none" id="sidebar"><div class="container-fluid">
+    <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#side-menu" aria-controls="side-menu" aria-expanded="false" aria-label="Abrir el menú"><span class="navbar-toggler-icon"></span></button>
     <a href="#/" class="navbar-brand text-decoration-none"><span class="brand-name">gestionado.</span></a>
-    <div class="navbar-nav flex-row order-md-last align-items-center" id="user-box"></div>
+    <div class="navbar-nav flex-row d-lg-none user-box"></div>
+    <div class="collapse navbar-collapse" id="side-menu"><ul class="navbar-nav pt-lg-3" id="side-nav"></ul></div>
+  </div></aside>
+  <header class="navbar navbar-expand-md d-none d-lg-flex d-print-none top-bar"><div class="container-xl">
+    <a href="#/" class="navbar-brand text-decoration-none anon-only"><span class="brand-name">gestionado.</span></a>
+    <div class="navbar-nav flex-row ms-auto align-items-center user-box"></div>
   </div></header>
   <div class="page-wrapper">
     <main id="view"><noscript><p class="text-center py-5">Gestionado necesita JavaScript para funcionar.</p></noscript></main>
@@ -24,9 +30,10 @@
 </div>
 <script src="../vendor/tabler/tabler.min.js"></script>
 <script src="../vendor/qrcode.js"></script>
-<script src="../assets/config.js?v=8"></script>
-<script src="../assets/core.js?v=8"></script>
-<script src="../assets/drive.js?v=8"></script>
-<script src="../assets/panel.js?v=8"></script>
+<script src="../assets/config.js?v=9"></script>
+<script src="../assets/core.js?v=9"></script>
+<script src="../assets/drive.js?v=9"></script>
+<script src="../assets/institucion.js?v=9"></script>
+<script src="../assets/panel.js?v=9"></script>
 </body>
 </html>

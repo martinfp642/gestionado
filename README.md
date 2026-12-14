@@ -34,6 +34,29 @@ Cada herramienta es una hoja de cálculo en el Drive del organizador: la hoja vi
 El panel muestra los pasos en **Conector**: crear un proyecto en script.google.com, pegar `apps-script/Code.gs`,
 **Implementar → Aplicación web** («Ejecutar como: Yo», «Acceso: Cualquier usuario») y pegar la URL en el panel.
 
+## Institución: equipo, roles y laboratorios
+
+Además de los proyectos, cada organizador puede crear **una institución** (panel → barra lateral → *Institución*):
+
+- **Datos y enlace**: nombre, laboratorios o espacios y el enlace que se comparte con el equipo (con QR).
+- **Miembros y roles**: lista de correos de Google habilitados, cada uno con su rol y sus laboratorios.
+  - *Docente*: consulta el inventario y pide materiales para sus prácticas.
+  - *Preparador*: además mantiene el inventario, prepara las solicitudes y lleva la bitácora de sus laboratorios.
+  - *Admin*: como Preparador, en todos los laboratorios. Quien es dueño de la cuenta administra siempre.
+- **Módulos**: Inventario, Solicitudes de práctica y Bitácora se prenden y apagan por separado.
+
+Los miembros entran en `/e/` con el botón de Google. No hay contraseñas propias: el conector comprueba con Google
+que el inicio de sesión es auténtico y fue emitido para este sitio, y revisa rol, laboratorio y módulo **en cada pedido**
+(un cambio en el panel rige de inmediato). Todo se guarda en una hoja dentro de «Gestionado Archivos/Institución»,
+con una pestaña por cosa (Miembros, Inventario, Categorías, Movimientos, Solicitudes, Bitácora). Los miembros no
+necesitan acceso al Drive del organizador.
+
+**Dirección corta.** Para que `gestionado.com.uy/hca` lleve al espacio de una institución, hay que agregar su línea a
+`instituciones.json` (el panel la muestra lista para copiar en *Datos y enlace*). `404.html` hace la redirección.
+
+**Requisitos.** El conector tiene que ser la versión 2 o posterior (panel → *Conector* → *Actualizar el conector*), y
+la pantalla de consentimiento de Google tiene que estar publicada (o los miembros cargados como usuarios de prueba).
+
 ## Votación: cómo se protege el secreto
 
 - Solo votan los correos del padrón, una vez cada uno; se valida el correo con un código de 6 dígitos (10 minutos, 5 intentos).

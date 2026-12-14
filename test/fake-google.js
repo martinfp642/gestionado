@@ -19,26 +19,31 @@ function createFake() {
     appendRow: (r) => { rows.push(r.map(literal)); },
     getRange: (r, c, nr = 1, nc = 1) => {
       const grid = () => Array.from({ length: nr }, (_, i) => Array.from({ length: nc }, (_, j) => ((rows[r - 1 + i] || [])[c - 1 + j] ?? '')));
-      return { getValue: () => grid()[0][0], getValues: grid, getDisplayValues: () => grid().map((x) => x.map(String)) };
+      const set = (vals) => vals.forEach((row, i) => { const t = (rows[r - 1 + i] = rows[r - 1 + i] || []); row.forEach((v, j) => { t[c - 1 + j] = literal(v); }); for (let k = 0; k < t.length; k++) if (t[k] === undefined) t[k] = ''; });
+      return { getValue: () => grid()[0][0], getValues: grid, getDisplayValues: () => grid().map((x) => x.map(String)), setValues: set, setValue: (v) => set([[v]]) };
     },
+    deleteRow: (n) => { rows.splice(n - 1, 1); },
   });
+  const state = { owner: 'duena@example.com', tokens: {} }; // tokens: credencial -> { aud, email, email_verified }
   const globals = {
     console: { error() {}, log() {} },
-    SpreadsheetApp: { openById: (id) => { const f = files.get(id); if (!f || !f.sheets) throw new Error('no existe'); return { getSheetByName: (n) => (f.sheets[n] ? sheetApi(f.sheets[n]) : null) }; } },
+    SpreadsheetApp: { openById: (id) => { const f = files.get(id); if (!f || !f.sheets) throw new Error('no existe'); return { getSheetByName: (n) => (f.sheets[n] ? sheetApi(f.sheets[n]) : null), insertSheet: (n) => sheetApi((f.sheets[n] = [])) }; } },
     DriveApp: { getFileById: (id) => { const f = files.get(id); if (!f) throw new Error('no existe');
-      const wrap = (x) => ({ getName: () => x.name, getParents: () => { const ps = (x.parents || []).map((p) => files.get(p)).filter(Boolean); let i = 0; return { hasNext: () => i < ps.length, next: () => wrap(ps[i++]) }; } });
-      return wrap(f); } },
+      const wrap = (x) => ({ getName: () => x.name, createFile: (blob) => { const nf = { id: newId(), name: blob.name, mimeType: blob.type, parents: [x.id], appProperties: {}, bytes: blob.bytes }; files.set(nf.id, nf); return { getId: () => nf.id, setSharing: () => { nf.shared = true; } }; }, getParents: () => { const ps = (x.parents || []).map((p) => files.get(p)).filter(Boolean); let i = 0; return { hasNext: () => i < ps.length, next: () => wrap(ps[i++]) }; } });
+      return wrap(f); }, getRootFolder: () => ({}), Access: { ANYONE_WITH_LINK: 'link' }, Permission: { VIEW: 'view' } },
+    UrlFetchApp: { fetch: (url) => { const t = state.tokens[decodeURIComponent(url.split('id_token=')[1] || '')]; return { getResponseCode: () => (t ? 200 : 400), getContentText: () => JSON.stringify(t || { error: 'invalid_token' }) }; } },
     PropertiesService: { getScriptProperties: () => ({ getProperty: (k) => (props.has(k) ? props.get(k) : null), setProperty: (k, v) => { props.set(k, String(v)); } }) },
     CacheService: { getScriptCache: () => ({ get: (k) => (cacheStore.has(k) ? cacheStore.get(k) : null), put: (k, v) => { cacheStore.set(k, String(v)); }, remove: (k) => { cacheStore.delete(k); } }) },
     LockService: { getScriptLock: () => ({ waitLock() {}, releaseLock() {} }) },
-    MailApp: { sendEmail: (to, subject, body) => { mails.push({ to, subject, body }); } },
+    MailApp: { sendEmail: (to, subject, body, opts) => { mails.push({ to, subject, body, cc: (opts && opts.cc) || '' }); } },
     Utilities: {
       getUuid: () => crypto.randomUUID(),
+      base64Decode: (s) => [...Buffer.from(s, 'base64')], newBlob: (bytes, type, name) => ({ bytes, type, name }),
       formatDate: (d) => d.toISOString().slice(0, 16).replace('T', ' '),
       computeHmacSha256Signature: (v, k) => [...crypto.createHmac('sha256', k).update(v).digest()].map((b) => (b > 127 ? b - 256 : b)),
     },
     ContentService: { MimeType: { JSON: 'json' }, createTextOutput: (s) => ({ text: s, setMimeType() { return this; } }) },
-    Session: { getScriptTimeZone: () => 'America/Montevideo' },
+    Session: { getScriptTimeZone: () => 'America/Montevideo', getEffectiveUser: () => ({ getEmail: () => state.owner }) },
   };
   vm.createContext(globals);
   vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'apps-script', 'Code.gs'), 'utf8'), globals);
@@ -86,6 +91,6 @@ function createFake() {
     }
     return { error: { code: 404, message: 'Ruta no simulada: ' + method + ' ' + p } };
   }
-  return { files, mails, props, cacheStore, script, rest, FOLDER, SHEET };
+  return { files, mails, props, cacheStore, script, rest, state, FOLDER, SHEET, clientId: globals.CLIENT_ID };
 }
 module.exports = { createFake };

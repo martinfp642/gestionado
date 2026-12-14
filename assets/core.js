@@ -17,6 +17,20 @@
   // Bloques de la página pública de una agenda, en su orden por defecto.
   G.TURNOS_BLOCKS = { info: 'Aviso importante', files: 'Archivos para descargar', slots: 'Elegir día y horario', fields: 'Datos de quien reserva', docs: 'Qué hay que llevar' };
   G.layout = (c) => { const all = Object.keys(G.TURNOS_BLOCKS), own = [...new Set((c && c.layout) || [])].filter((k) => G.TURNOS_BLOCKS[k]); return own.concat(all.filter((k) => !own.includes(k))); };
+  // Institución: módulos que se pueden habilitar y roles de sus miembros.
+  G.MODULES = {
+    inventario: { label: 'Inventario', icon: 'box-seam', text: 'Elementos de cada laboratorio con categorías, ubicación, fotos, altas y bajas.' },
+    solicitudes: { label: 'Solicitudes de práctica', icon: 'clipboard-list', text: 'Los docentes piden materiales por día y hora; quien prepara los deja listos y avisa por correo.' },
+    bitacora: { label: 'Bitácora', icon: 'notebook', text: 'Registro de prácticas preparadas, reparaciones, mantenimiento y orden.' },
+  };
+  G.ROLES = {
+    Docente: 'Consulta el inventario y pide materiales para sus prácticas.',
+    Preparador: 'Además mantiene el inventario, prepara las solicitudes y lleva la bitácora de sus laboratorios.',
+    Admin: 'Como Preparador, pero en todos los laboratorios.',
+  };
+  G.CONNECTOR = 2; // versión del conector que necesita esta versión del sitio
+  G.RESERVED = ['app', 'r', 'e', 'assets', 'vendor', 'privacidad', 'condiciones', 'plantillas', 'apps-script', 'test', 'www', 'admin', 'index', '404'];
+  G.spaceUrl = (dep, id) => new URL(`../e/?d=${dep}&i=${id}`, location.href).href;
   G.STATUS = { draft: { label: 'Borrador', color: 'secondary' }, open: { label: 'Abierto', color: 'green' }, closed: { label: 'Cerrado', color: 'red' } };
 
   G.dayLabel = (iso, long = true) => {
@@ -94,7 +108,7 @@
     try { r = await fetch(G.scriptUrl(dep), { method: 'POST', body: JSON.stringify(body), redirect: 'follow' }); }
     catch { throw new Error('No pudimos conectar. Revisá tu conexión a internet e intentá de nuevo.'); }
     let j; try { j = await r.json(); } catch { throw new Error('El servicio no respondió como esperábamos. Intentá de nuevo en unos minutos.'); }
-    if (!j.ok) throw Object.assign(new Error(j.error || 'No pudimos completar la operación.'), { fields: j.fields || null });
+    if (!j.ok) throw Object.assign(new Error(j.error || 'No pudimos completar la operación.'), { fields: j.fields || null, code: j.code || null });
     return j;
   };
   G.publicUrl = (dep, id) => new URL(`../r/?d=${dep}&m=${id}`, location.href).href;

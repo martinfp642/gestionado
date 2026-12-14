@@ -91,7 +91,7 @@
       Object.assign(root.settings, patch);
       await api(`${DRIVE}/files/${root.id}?fields=id`, { method: 'PATCH', body: { description: JSON.stringify(root.settings) } });
     },
-    async projects() { return list(`'${(await D.root()).id}' in parents and mimeType='${FOLDER}'`, 'id,name,description'); },
+    async projects() { return list(`'${(await D.root()).id}' in parents and mimeType='${FOLDER}' and appProperties has { key='gst' and value='p' }`, 'id,name,description'); },
     async project(id) { return api(`${DRIVE}/files/${id}?fields=id,name,description`); },
     async createProject(name, description) {
       return api(`${DRIVE}/files?fields=id`, { method: 'POST', body: { name, description, mimeType: FOLDER, parents: [(await D.root()).id], appProperties: { gst: 'p' } } });
@@ -122,6 +122,33 @@
       meta.config = meta.config || {};
       return { id, projectId: (file.parents || [])[0], meta };
     },
+    // Institución: una por cuenta. Vive en «Gestionado Archivos/Institución/» como una hoja con sus miembros
+    // y su configuración; el conector crea las demás hojas (inventario, solicitudes, bitácora) cuando hacen falta.
+    async inst() {
+      const f = (await list(`mimeType='${SHEET}' and appProperties has { key='gst' and value='i' }`, 'id,name,parents'))[0];
+      if (!f) return null;
+      const [cell, rows] = await Promise.all([api(`${SHEETS}/${f.id}/values/${range('_gestionado', 'A1')}`), D.readSheet(f.id, 'Miembros')]);
+      const meta = parse(((cell.values || [[]])[0] || [])[0], null);
+      if (!meta) return null;
+      meta.labs = meta.labs || []; meta.modules = meta.modules || {};
+      const members = rows.slice(1).filter((r) => r[0]).map((r) => ({ email: String(r[0]).trim(), name: r[1] || '', role: G.ROLES[r[2]] ? r[2] : 'Docente', labs: String(r[3] || '').split(',').map((x) => x.trim()).filter(Boolean) }));
+      return { id: f.id, folder: (f.parents || [])[0], meta, members };
+    },
+    async createInst(name, labs) {
+      const dir = await api(`${DRIVE}/files?fields=id`, { method: 'POST', body: { name: 'Institución', mimeType: FOLDER, parents: [(await D.root()).id], appProperties: { gst: 'if' } } });
+      const f = await api(`${DRIVE}/files?fields=id`, { method: 'POST', body: { name, mimeType: SHEET, parents: [dir.id], appProperties: { gst: 'i' } } });
+      await api(`${SHEETS}/${f.id}:batchUpdate`, { method: 'POST', body: { requests: [
+        { updateSheetProperties: { properties: { sheetId: 0, title: 'Miembros' }, fields: 'title' } },
+        { addSheet: { properties: { title: '_gestionado', hidden: true } } }] } });
+      await D.saveInst(f.id, { type: 'inst', name, slug: '', labs, modules: { inventario: true, solicitudes: true, bitacora: true } });
+      await D.saveMembers(f.id, []);
+      return f.id;
+    },
+    async saveInst(id, meta) {
+      await api(`${SHEETS}/${id}/values/${range('_gestionado', 'A1')}?valueInputOption=RAW`, { method: 'PUT', body: { values: [[JSON.stringify(meta)]] } });
+      await api(`${DRIVE}/files/${id}?fields=id`, { method: 'PATCH', body: { name: meta.name } });
+    },
+    saveMembers: (id, members) => D.writeSheet(id, 'Miembros', [['Correo', 'Nombre', 'Rol', 'Laboratorios'], ...members.map((m) => [m.email, m.name, m.role, m.labs.join(', ')])]),
     // Reacomoda «Respuestas» cuando cambian los campos de una herramienta que ya tiene respuestas.
     // origins[i] dice qué posición tenía antes el campo i (null si es nuevo); fixed son las columnas previas a los campos.
     // Si se quita un campo que tenía datos, primero se guarda una copia de la hoja. Devuelve el nombre de esa copia.

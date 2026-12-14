@@ -89,15 +89,23 @@
   const badge = (status) => `<span class="badge bg-${G.STATUS[status].color}-lt">${G.STATUS[status].label}</span>`;
 
   // ---------- Acceso ----------
+  const NAV = [['', 'folders', 'Proyectos'], [null, null, 'Institución'], ['i', 'building', 'Datos y enlace'], ['i/miembros', 'users', 'Miembros y roles'], ['i/modulos', 'apps', 'Módulos'], [null, null, 'Cuenta'], ['conector', 'plug', 'Conector']];
+  function renderNav() {
+    const here = location.hash.replace(/^#\/?/, '').replace(/\/$/, ''), top = here.split('/')[0];
+    const active = (path) => (path === here || (path === '' && ['p', 'm'].includes(top)));
+    $('#side-nav').innerHTML = NAV.map(([path, icon, label]) => (path == null ? `<li class="nav-section">${label}</li>`
+      : `<li class="nav-item"><a class="nav-link ${active(path) ? 'active' : ''}" href="#/${path}" ${active(path) ? 'aria-current="page"' : ''}><span class="nav-link-icon"><i class="ti ti-${icon}"></i></span><span class="nav-link-title">${label}</span></a></li>`)).join('');
+    $('#side-menu').classList.remove('show');
+  }
   function renderUser() {
-    const u = G.auth.user, box = $('#user-box');
-    box.innerHTML = !G.auth.connected() ? '' : `<div class="nav-item dropdown"><a href="#" class="nav-link d-flex lh-1 p-0" data-bs-toggle="dropdown" aria-label="Menú de usuario">
+    const u = G.auth.user, on = G.auth.connected();
+    document.body.classList.toggle('anon', !on);
+    $$('.user-box').forEach((box) => { box.innerHTML = !on ? '' : `<div class="nav-item dropdown"><a href="#" class="nav-link d-flex lh-1 p-0" data-bs-toggle="dropdown" aria-label="Menú de usuario">
       <span class="avatar avatar-sm bg-primary-lt">${e(((u && u.displayName) || '?').charAt(0).toUpperCase())}</span>
       <div class="d-none d-md-block ps-2"><div>${e((u && u.displayName) || '')}</div><div class="mt-1 small text-secondary">${e((u && u.emailAddress) || '')}</div></div></a>
       <div class="dropdown-menu dropdown-menu-end"><a class="dropdown-item" href="#/conector"><i class="ti ti-plug me-2"></i>Conector</a>
-      <button class="dropdown-item" id="sign-out"><i class="ti ti-logout me-2"></i>Cerrar sesión</button></div></div>`;
-    const out = $('#sign-out');
-    if (out) out.onclick = () => { G.auth.signOut(); renderUser(); route(); };
+      <button class="dropdown-item sign-out"><i class="ti ti-logout me-2"></i>Cerrar sesión</button></div></div>`; });
+    $$('.sign-out').forEach((out) => { out.onclick = () => { G.auth.signOut(); renderUser(); route(); }; });
   }
   function viewLogin(failed) {
     view.innerHTML = `<div class="container container-tight py-5"><div class="card card-md"><div class="card-body text-center py-5">
@@ -533,7 +541,13 @@
         <p>${d ? '<span class="badge bg-green-lt">Activo</span> El conector está instalado.' : '<span class="badge bg-secondary-lt">Pendiente</span> Todavía no instalaste el conector.'}</p>
         <h3 class="card-title mt-4">Para tener en cuenta</h3><ul class="mb-0"><li>Los códigos de verificación de las votaciones se envían desde tu cuenta de Google, que tiene un tope diario de correos (unos 100 por día en cuentas gratuitas y 1.500 en Google Workspace).</li>
         <li>Si tu cuenta es de una institución y no te deja elegir «Cualquier usuario», el administrador lo tiene bloqueado: usá una cuenta personal de Gmail.</li>
-        <li>Si más adelante publicamos una versión nueva del conector, vas a tener que pegar el código nuevo y elegir <strong>Implementar → Administrar implementaciones → Editar → Versión nueva</strong>.</li></ul></div></div></div></div>`);
+        </ul>
+        <h3 class="card-title mt-4" id="actualizar">Actualizar el conector</h3><div id="dep-version"></div>
+        <ol class="setup-steps mb-0"><li>Copiá el código de esta página y pegalo en tu proyecto de <a href="https://script.google.com/home" target="_blank" rel="noopener">script.google.com</a>, reemplazando todo lo anterior. Guardá.</li>
+        <li>En la barra del editor elegí la función <strong>autorizar</strong> y tocá <strong>Ejecutar</strong>: Google te pide aceptar los permisos nuevos (una sola vez).</li>
+        <li><strong>Implementar → Administrar implementaciones → Editar (lápiz) → Versión: Nueva versión → Implementar</strong>. La URL sigue siendo la misma: no hay que volver a pegarla.</li></ol></div></div></div></div>`);
+    if (d) G.script(d, { a: 'ping' }).then((r) => { const box = $('#dep-version'); if (box) box.innerHTML = Number(r.gestionado) >= G.CONNECTOR ? '<p><span class="badge bg-green-lt">Al día</span> Tenés la última versión.</p>'
+      : '<div class="alert alert-warning">Tu conector es de una versión anterior. Actualizalo para usar la institución (miembros, inventario, solicitudes y bitácora).</div>'; }).catch(() => {});
     $('#copy-code').onclick = async (ev) => { try { await navigator.clipboard.writeText(code); } catch { $('#gs-code').select(); document.execCommand('copy'); } ev.currentTarget.innerHTML = '<i class="ti ti-check me-1"></i>Copiado'; };
     $('#dep-form').onsubmit = async (ev) => {
       ev.preventDefault();
@@ -547,12 +561,14 @@
   }
 
   // ---------- Rutas ----------
+  const inst = G.instViews({ view, page, header, busy, setFlash, go, dep });
   async function route() {
     if (!G.auth.connected()) {
       if (G.auth.configured() && G.auth.remembered()) { loading(); await G.auth.connect(false); }
       renderUser();
       if (!G.auth.connected()) return viewLogin(false);
     }
+    renderUser(); renderNav();
     const parts = location.hash.replace(/^#\/?/, '').split('/').filter(Boolean);
     loading();
     try {
@@ -562,6 +578,7 @@
       else if (parts[0] === 'm' && parts[2] === 'cartel') await viewPoster(parts[1]);
       else if (parts[0] === 'm' && parts[1]) await viewModule(parts[1]);
       else if (parts[0] === 'conector') await viewConnector();
+      else if (parts[0] === 'i') await inst(parts[1]);
       else go('#/');
     } catch (err) {
       if (err.auth) { renderUser(); return viewLogin(false); }

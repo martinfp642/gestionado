@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="es-UY">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Gestionado</title>
+<style>body{font-family:system-ui,sans-serif;background:#f8f6ef;color:#293d32;display:flex;min-height:100vh;align-items:center;justify-content:center;margin:0;text-align:center;padding:1rem}a{color:#293d32}</style>
+</head>
+<body>
+<main id="m"><p>Cargando…</p></main>
+<script>
+// Direcciones cortas de instituciones: gestionado.com.uy/hca -> /e/?k=hca (la lista está en instituciones.json).
+(function () {
+  var parts = location.pathname.split('/').filter(Boolean);
+  var base = /\.github\.io$/.test(location.hostname) ? '/' + (parts.shift() || '') + '/' : '/';
+  var slug = (parts[0] || '').toLowerCase(), m = document.getElementById('m');
+  function miss() { m.innerHTML = '<h1>No encontramos esa página</h1><p>Revisá la dirección o volvé al <a href="' + base + '">inicio de Gestionado</a>.</p>'; }
+  if (parts.length !== 1 || !/^[a-z0-9-]{1,40}$/.test(slug)) return miss();
+  fetch(base + 'instituciones.json', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (list) {
+    if (Object.prototype.hasOwnProperty.call(list, slug)) location.replace(base + 'e/?k=' + slug); else miss();
+  }).catch(miss);
+})();
+</script>
+</body>
+</html>

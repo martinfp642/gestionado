@@ -4,12 +4,16 @@
  * Este script corre en TU cuenta de Google. Recibe lo que envían las personas que
  * completan un formulario, reservan un turno o votan, y lo guarda en las hojas de
  * cálculo de tu carpeta «Gestionado Archivos». Solo toca archivos de esa carpeta.
+ * También atiende a los miembros de tu institución (inventario, solicitudes y
+ * bitácora del laboratorio), comprobando su cuenta de Google y su rol.
  *
  * Instalación: Implementar → Nueva implementación → Aplicación web →
  *   «Ejecutar como: Yo» y «Quién tiene acceso: Cualquier usuario».
  */
 var ROOT = 'Gestionado Archivos';
-var VERSION = 1;
+var VERSION = 2;
+// ID de cliente de Gestionado (es público): solo se aceptan inicios de sesión emitidos para este sitio.
+var CLIENT_ID = '18740301115-uk8ads2rrp5r5vqmijbk03ijjng5mk5b.apps.googleusercontent.com';
 var BLANK = 'Voto en blanco';
 var CONFIG_SHEET = '_gestionado';
 var DATA_SHEET = 'Respuestas';
@@ -27,14 +31,15 @@ function doPost(e) {
     return out(res);
   } catch (err) {
     if (!err.user) console.error(err);
-    return out({ ok: false, error: err.user ? err.message : 'No pudimos completar la operación. Probá de nuevo en unos minutos.', fields: err.fields || null });
+    return out({ ok: false, error: err.user ? err.message : 'No pudimos completar la operación. Probá de nuevo en unos minutos.', fields: err.fields || null, code: err.code || null });
   }
 }
 
 var ACTIONS = {
   ping: function () { return { gestionado: VERSION }; },
   info: info, submit: submit, book: book,
-  voteCode: voteCode, voteVerify: voteVerify, voteCast: voteCast
+  voteCode: voteCode, voteVerify: voteVerify, voteCast: voteCast,
+  instPublic: instPublic, instLogin: instLogin, instMe: instMe, lab: lab
 };
 
 // ---------- utilidades ----------
@@ -251,4 +256,304 @@ function voteCast(req) {
     c.remove('k:' + token);
     return {};
   });
+}
+
+
+// =====================================================================================
+// Institución: miembros con rol que usan el inventario, las solicitudes y la bitácora.
+// Cada pedido trae una sesión; el rol y los laboratorios se vuelven a leer en cada uno,
+// así un cambio de permisos en el panel rige de inmediato.
+// =====================================================================================
+var INST = {
+  'Miembros': ['Correo', 'Nombre', 'Rol', 'Laboratorios'],
+  'Inventario': ['ID', 'Laboratorio', 'Nombre', 'Cantidad', 'Estado', 'Categoría', 'Descripción', 'Ubicación', 'Foto', 'Bueno', 'Regular', 'Fuera de servicio'],
+  'Categorías': ['Laboratorio', 'Nombre'],
+  'Movimientos': ['ID', 'Fecha', 'Laboratorio', 'Tipo', 'ID del elemento', 'Elemento', 'Cantidad', 'Motivo', 'Usuario'],
+  'Solicitudes': ['ID', 'Fecha', 'Laboratorio', 'Práctica', 'Desde', 'Hasta', 'Días y horas', 'Materiales', 'Materiales adicionales', 'Docente', 'Correo', 'Estado', 'Observaciones', 'Preparada por', 'Foto'],
+  'Bitácora': ['ID', 'Fecha', 'Laboratorio', 'Tipo', 'Tarea', 'Materiales', 'Responsable', 'Observaciones', 'Registrado por']
+};
+var ROLES = ['Admin', 'Preparador', 'Docente'];
+var BAJA = 'Dado de baja';
+
+function denied(message) { var e = fail(message); e.code = 'auth'; return e; }
+function newId() { return Utilities.getUuid().replace(/-/g, '').slice(0, 10); }
+function today() { return now().slice(0, 10); }
+function num(v) { var n = parseInt(v, 10); return isNaN(n) || n < 0 ? 0 : Math.min(n, 1000000); }
+
+function openInst(id) {
+  var m = openModule(id);
+  if (m.meta.type !== 'inst') throw fail('El enlace no es válido.');
+  m.meta.labs = m.meta.labs || [];
+  m.meta.modules = m.meta.modules || {};
+  return m;
+}
+function table(m, name) {
+  var sh = m.ss.getSheetByName(name);
+  if (!sh) { sh = m.ss.insertSheet(name); sh.appendRow(INST[name]); }
+  else if (sh.getLastRow() < 1) sh.appendRow(INST[name]);
+  return sh;
+}
+function rowsOf(m, name) {
+  var sh = table(m, name), n = sh.getLastRow();
+  return n < 2 ? [] : sh.getRange(2, 1, n - 1, INST[name].length).getDisplayValues();
+}
+function findRow(m, name, id) {
+  var rows = rowsOf(m, name);
+  for (var i = 0; i < rows.length; i++) if (rows[i][0] === id) return { n: i + 2, row: rows[i] };
+  return null;
+}
+function putRow(m, name, n, values) { table(m, name).getRange(n, 1, 1, values.length).setValues([values]); }
+function cell(v) { return typeof v === 'number' ? v : txt(v); }
+function addRow(m, name, values) { table(m, name).appendRow(values.map(cell)); }
+
+// ---------- quién es quién ----------
+function ownerEmail() { try { return String(Session.getEffectiveUser().getEmail() || '').toLowerCase(); } catch (err) { return ''; } }
+function memberOf(m, email) {
+  if (email && email === ownerEmail()) return { email: email, name: 'Administración', role: 'Admin', labs: m.meta.labs.slice() };
+  var rows = rowsOf(m, 'Miembros');
+  for (var i = 0; i < rows.length; i++) {
+    if (String(rows[i][0]).trim().toLowerCase() !== email) continue;
+    var role = ROLES.indexOf(rows[i][2]) < 0 ? 'Docente' : rows[i][2];
+    var own = String(rows[i][3]).split(',').map(function (x) { return x.trim(); });
+    return { email: email, name: rows[i][1] || email, role: role,
+      labs: role === 'Admin' ? m.meta.labs.slice() : m.meta.labs.filter(function (l) { return own.indexOf(l) >= 0; }) };
+  }
+  return null;
+}
+function membersWith(m, role, labName) {
+  return rowsOf(m, 'Miembros').filter(function (r) {
+    return r[2] === role && String(r[3]).split(',').map(function (x) { return x.trim(); }).indexOf(labName) >= 0 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(r[0]);
+  }).map(function (r) { return String(r[0]).trim(); });
+}
+/** Comprueba con Google que el inicio de sesión es auténtico y fue emitido para Gestionado. */
+function verifyGoogle(credential) {
+  var bad = 'No pudimos comprobar tu cuenta de Google. Volvé a iniciar sesión.', j;
+  try {
+    var r = UrlFetchApp.fetch('https://oauth2.googleapis.com/tokeninfo?id_token=' + encodeURIComponent(str(credential, 5000)), { muteHttpExceptions: true });
+    if (r.getResponseCode() !== 200) throw new Error('rechazado');
+    j = JSON.parse(r.getContentText());
+  } catch (err) { throw denied(bad); }
+  if (j.aud !== CLIENT_ID || String(j.email_verified) !== 'true' || !j.email) throw denied(bad);
+  return String(j.email).toLowerCase();
+}
+function instView(m) { return { name: m.meta.name || 'Institución', labs: m.meta.labs, modules: m.meta.modules }; }
+function instPublic(req) { return { name: openInst(req.i).meta.name || 'Institución' }; }
+function instLogin(req) {
+  var m = openInst(req.i), email = verifyGoogle(req.credential), me = memberOf(m, email);
+  if (!me) throw denied('El correo ' + email + ' no está habilitado en esta institución. Pedile acceso a quien la administra.');
+  var t = Utilities.getUuid() + Utilities.getUuid();
+  cache().put('s:' + t, JSON.stringify({ i: m.id, e: email }), 21600);
+  return { t: t, me: me, inst: instView(m) };
+}
+function sessionOf(req) {
+  var raw = cache().get('s:' + str(req.t, 100));
+  if (!raw) throw denied('Tu sesión venció. Volvé a iniciar sesión.');
+  var s = JSON.parse(raw), m = openInst(s.i), me = memberOf(m, s.e);
+  if (!me) throw denied('Tu correo ya no está habilitado en esta institución.');
+  return { m: m, me: me };
+}
+function instMe(req) { var c = sessionOf(req); return { me: c.me, inst: instView(c.m) }; }
+
+// ---------- operaciones del laboratorio ----------
+function lab(req) {
+  var c = sessionOf(req), op = LAB[req.op];
+  if (!op) throw fail('Acción desconocida.');
+  if (!c.m.meta.modules[op.module]) throw fail('Ese módulo no está habilitado en tu institución.');
+  c.lab = str(req.lab, 100);
+  if (c.me.labs.indexOf(c.lab) < 0) throw fail('No tenés acceso a ese laboratorio.');
+  if (op.prep && c.me.role === 'Docente') throw fail('Tu rol no permite hacer eso.');
+  return op.write ? withLock(function () { return op.run(c, req); }) : op.run(c, req);
+}
+function mine(c, name) { return rowsOf(c.m, name).filter(function (r) { return r[INST[name].indexOf('Laboratorio')] === c.lab; }); }
+function itemOut(r) {
+  return { id: r[0], nombre: r[2], cantidad: num(r[3]), estado: r[4], categoria: r[5], descripcion: r[6], ubicacion: r[7], foto: r[8],
+    bueno: r[9] === '' ? null : num(r[9]), regular: r[10] === '' ? null : num(r[10]), fuera: r[11] === '' ? null : num(r[11]) };
+}
+function cats(c) { return mine(c, 'Categorías').map(function (r) { return r[1]; }); }
+function ownItem(c, id) {
+  var f = findRow(c.m, 'Inventario', str(id, 40));
+  if (!f || f.row[1] !== c.lab) throw fail('No encontramos ese elemento.');
+  return f;
+}
+function addMov(c, tipo, id, nombre, cantidad, motivo) {
+  addRow(c.m, 'Movimientos', [newId(), now(), c.lab, tipo, id, nombre, cantidad, motivo, c.me.name]);
+}
+/** Guarda una foto en la carpeta de la institución y devuelve su dirección. */
+function savePhoto(c, data, name) {
+  var mt = /^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+\/=]+)$/.exec(String(data || ''));
+  if (!mt) return '';
+  if (mt[2].length > 4000000) throw fail('La foto es demasiado grande.');
+  var folder = DriveApp.getFileById(c.m.id).getParents().next();
+  var f = folder.createFile(Utilities.newBlob(Utilities.base64Decode(mt[2]), mt[1], name));
+  try { f.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW); } catch (err) { /* el dominio no permite compartir por enlace */ }
+  return 'https://drive.google.com/thumbnail?id=' + f.getId() + '&sz=w800';
+}
+function photoOf(c, value, old, name) {
+  value = String(value || '');
+  if (value.indexOf('data:') === 0) return savePhoto(c, value, name);
+  return value === old ? old : (value === '' ? '' : old);
+}
+function itemValues(c, id, it, foto) {
+  var nombre = str(it.nombre, 200), cantidad = num(it.cantidad), dist = it.bueno != null && it.bueno !== '';
+  if (!nombre) throw fail('El nombre es obligatorio.');
+  var categoria = str(it.categoria, 100);
+  if (cats(c).indexOf(categoria) < 0) throw fail('Elegí una categoría de la lista.');
+  if (dist && num(it.bueno) + num(it.regular) + num(it.fuera) !== cantidad) throw fail('La suma por estado de conservación tiene que coincidir con la cantidad total.');
+  var estado = it.estado === 'Reparación' ? 'Reparación' : 'Funcionamiento';
+  return [id, c.lab, nombre, cantidad, estado, categoria, str(it.descripcion, 1000), str(it.ubicacion, 200), foto,
+    dist ? num(it.bueno) : '', dist ? num(it.regular) : '', dist ? num(it.fuera) : ''];
+}
+function mail(to, subject, body, cc) {
+  if (!to) return false;
+  try { MailApp.sendEmail(to, subject, body, cc ? { cc: cc } : {}); return true; } catch (err) { console.error(err); return false; }
+}
+function solOut(r) {
+  return { id: r[0], fecha: r[1], practica: r[3], desde: r[4], hasta: r[5], dias: r[6], materiales: r[7], extra: r[8], docente: r[9], correo: r[10],
+    estado: r[11], observaciones: r[12], preparador: r[13], foto: r[14] };
+}
+
+var LAB = {
+  // --- inventario ---
+  inv: { module: 'inventario', run: function (c) {
+    return { items: mine(c, 'Inventario').filter(function (r) { return r[4] !== BAJA; }).map(itemOut), cats: cats(c) };
+  } },
+  invSave: { module: 'inventario', prep: true, write: true, run: function (c, req) {
+    var it = req.item || {}, id = str(it.id, 40);
+    if (id) {
+      var f = ownItem(c, id);
+      putRow(c.m, 'Inventario', f.n, itemValues(c, id, it, photoOf(c, it.foto, f.row[8], 'elemento-' + id + '.jpg')).map(cell));
+    } else {
+      id = newId();
+      var v = itemValues(c, id, it, photoOf(c, it.foto, '', 'elemento-' + id + '.jpg'));
+      addRow(c.m, 'Inventario', v);
+      if (v[3] > 0) addMov(c, 'Alta', id, v[2], v[3], 'Alta inicial en el inventario');
+    }
+    return { id: id };
+  } },
+  invDelete: { module: 'inventario', prep: true, write: true, run: function (c, req) {
+    var f = ownItem(c, req.id), row = f.row.slice();
+    addMov(c, 'Baja', row[0], row[2], num(row[3]), 'Dado de baja desde el inventario');
+    row[3] = num(row[3]); row[4] = BAJA;
+    putRow(c.m, 'Inventario', f.n, row.map(cell));
+    return {};
+  } },
+  invImport: { module: 'inventario', prep: true, write: true, run: function (c, req) {
+    var list = (req.rows || []).slice(0, 500), known = cats(c), n = 0;
+    var rows = rowsOf(c.m, 'Inventario');
+    list.forEach(function (it) {
+      var nombre = str(it.nombre, 200); if (!nombre) return;
+      var categoria = str(it.categoria, 100) || 'Otros';
+      if (known.indexOf(categoria) < 0) { addRow(c.m, 'Categorías', [c.lab, categoria]); known.push(categoria); }
+      var at = -1;
+      for (var i = 0; i < rows.length; i++) if (rows[i][1] === c.lab && rows[i][2].toLowerCase() === nombre.toLowerCase()) { at = i; break; }
+      var estado = it.estado === 'Reparación' ? 'Reparación' : 'Funcionamiento';
+      if (at >= 0) {
+        var r = rows[at].slice(); r[3] = num(it.cantidad); r[4] = estado; r[5] = categoria; r[6] = str(it.descripcion, 1000); r[7] = str(it.ubicacion, 200);
+        r[9] = r[10] = r[11] = '';
+        putRow(c.m, 'Inventario', at + 2, r.map(cell));
+      } else {
+        var v = [newId(), c.lab, nombre, num(it.cantidad), estado, categoria, str(it.descripcion, 1000), str(it.ubicacion, 200), '', '', '', ''];
+        addRow(c.m, 'Inventario', v); rows.push(v.map(String));
+      }
+      n++;
+    });
+    return { count: n };
+  } },
+  // --- categorías ---
+  catSave: { module: 'inventario', prep: true, write: true, run: function (c, req) {
+    var name = str(req.name, 100), old = str(req.old, 100), all = cats(c);
+    if (!name) throw fail('Escribí el nombre de la categoría.');
+    if (all.indexOf(name) >= 0) throw fail('Ya existe una categoría con ese nombre.');
+    if (!old) { addRow(c.m, 'Categorías', [c.lab, name]); return {}; }
+    var cr = rowsOf(c.m, 'Categorías'), found = false;
+    for (var i = 0; i < cr.length; i++) if (cr[i][0] === c.lab && cr[i][1] === old) { putRow(c.m, 'Categorías', i + 2, [c.lab, name].map(cell)); found = true; break; }
+    if (!found) throw fail('No encontramos esa categoría.');
+    var inv = rowsOf(c.m, 'Inventario');
+    for (var k = 0; k < inv.length; k++) if (inv[k][1] === c.lab && inv[k][5] === old) table(c.m, 'Inventario').getRange(k + 2, 6).setValue(txt(name));
+    return {};
+  } },
+  catDelete: { module: 'inventario', prep: true, write: true, run: function (c, req) {
+    var name = str(req.name, 100);
+    if (mine(c, 'Inventario').some(function (r) { return r[5] === name && r[4] !== BAJA; })) throw fail('Hay elementos que usan esa categoría. Cambiales la categoría antes de eliminarla.');
+    var cr = rowsOf(c.m, 'Categorías');
+    for (var i = 0; i < cr.length; i++) if (cr[i][0] === c.lab && cr[i][1] === name) { table(c.m, 'Categorías').deleteRow(i + 2); return {}; }
+    throw fail('No encontramos esa categoría.');
+  } },
+  // --- altas y bajas ---
+  movs: { module: 'inventario', prep: true, run: function (c) {
+    return { movs: mine(c, 'Movimientos').map(function (r) { return { id: r[0], fecha: r[1], tipo: r[3], elemento: r[5], cantidad: num(r[6]), motivo: r[7], usuario: r[8] }; }).reverse() };
+  } },
+  movAdd: { module: 'inventario', prep: true, write: true, run: function (c, req) {
+    var f = ownItem(c, req.id), tipo = req.tipo === 'Baja' ? 'Baja' : 'Alta', n = num(req.cantidad), motivo = str(req.motivo, 500);
+    if (n < 1) throw fail('La cantidad tiene que ser mayor que cero.');
+    if (!motivo) throw fail('Escribí el motivo.');
+    var row = f.row.slice(), actual = num(row[3]);
+    if (tipo === 'Baja' && n > actual) throw fail('No se pueden dar de baja ' + n + ': solo hay ' + actual + '.');
+    row[3] = tipo === 'Alta' ? actual + n : actual - n;
+    row[9] = row[10] = row[11] = ''; // la distribución por estado deja de coincidir: se vuelve a cargar al editar
+    putRow(c.m, 'Inventario', f.n, row.map(cell));
+    addMov(c, tipo, row[0], row[2], n, motivo);
+    return { cantidad: row[3] };
+  } },
+  // --- solicitudes de práctica ---
+  sols: { module: 'solicitudes', run: function (c) {
+    var all = mine(c, 'Solicitudes').map(solOut).reverse();
+    return { sols: c.me.role === 'Docente' ? all.filter(function (s) { return s.correo === c.me.email; }) : all };
+  } },
+  solSave: { module: 'solicitudes', write: true, run: function (c, req) {
+    var s = req.sol || {}, practica = str(s.practica, 200), desde = str(s.desde, 10), hasta = str(s.hasta, 10);
+    var dias = str(s.dias, 3000), materiales = str(s.materiales, 4000), extra = str(s.extra, 2000);
+    if (!practica) throw fail('Escribí el nombre de la práctica.');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(desde) || !/^\d{4}-\d{2}-\d{2}$/.test(hasta) || desde > hasta) throw fail('Revisá las fechas: la de inicio tiene que ser anterior a la de fin.');
+    if (!dias) throw fail('Elegí al menos un día con sus horas.');
+    if (!materiales && !extra) throw fail('Indicá al menos un material.');
+    var id = newId();
+    addRow(c.m, 'Solicitudes', [id, now(), c.lab, practica, desde, hasta, dias, materiales, extra, c.me.name, c.me.email, 'Pendiente', '', '', '']);
+    var sent = mail(membersWith(c.m, 'Preparador', c.lab).join(','), 'Nueva solicitud de práctica: ' + practica,
+      'Hay una nueva solicitud de materiales para el laboratorio ' + c.lab + '.\n\nPráctica: ' + practica + '\nDocente: ' + c.me.name + ' (' + c.me.email + ')\nPeríodo: ' + desde + ' a ' + hasta +
+      '\nDías y horas:\n' + dias + '\n\nMateriales:\n' + (materiales || '—') + (extra ? '\n\nMateriales adicionales:\n' + extra : '') +
+      '\n\nCuando esté lista, marcala como preparada en Gestionado.', c.me.email);
+    return { id: id, mail: sent };
+  } },
+  solReady: { module: 'solicitudes', prep: true, write: true, run: function (c, req) {
+    var f = findRow(c.m, 'Solicitudes', str(req.id, 40));
+    if (!f || f.row[2] !== c.lab) throw fail('No encontramos esa solicitud.');
+    if (f.row[11] === 'Preparada') throw fail('Esa solicitud ya estaba marcada como preparada.');
+    var row = f.row.slice(), obs = str(req.obs, 2000);
+    row[11] = 'Preparada'; row[12] = obs; row[13] = c.me.name; row[14] = savePhoto(c, req.foto, 'preparada-' + row[0] + '.jpg');
+    putRow(c.m, 'Solicitudes', f.n, row.map(cell));
+    addRow(c.m, 'Bitácora', [newId(), today(), c.lab, 'Práctica preparada', row[3], row[7], row[9], obs || 'Solicitud preparada', c.me.name]);
+    var sent = mail(row[10], 'Práctica preparada: ' + row[3],
+      'Hola, ' + row[9] + '.\n\nLos materiales de tu solicitud ya están preparados.\n\nPráctica: ' + row[3] + '\nLaboratorio: ' + c.lab + '\nDías y horas:\n' + row[6] +
+      '\n\nMateriales:\n' + (row[7] || '—') + (row[8] ? '\n\nMateriales adicionales:\n' + row[8] : '') + '\n\nObservaciones de quien preparó:\n' + (obs || 'Sin observaciones') +
+      '\n\nPreparó: ' + c.me.name, c.me.email);
+    return { mail: sent };
+  } },
+  // --- bitácora ---
+  bits: { module: 'bitacora', prep: true, run: function (c) {
+    return { bits: mine(c, 'Bitácora').map(function (r) { return { id: r[0], fecha: r[1], tipo: r[3], tarea: r[4], items: r[5], responsable: r[6], observaciones: r[7], autor: r[8] }; })
+      .sort(function (a, b) { return a.fecha < b.fecha ? 1 : a.fecha > b.fecha ? -1 : 0; }) };
+  } },
+  bitSave: { module: 'bitacora', prep: true, write: true, run: function (c, req) {
+    var b = req.bit || {}, fecha = str(b.fecha, 10), tarea = str(b.tarea, 300), responsable = str(b.responsable, 200), id = str(b.id, 40);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(fecha)) throw fail('Elegí la fecha.');
+    if (!tarea || !responsable) throw fail('Completá la tarea y el responsable.');
+    var v = [id || newId(), fecha, c.lab, str(b.tipo, 60) || 'Otro', tarea, str(b.items, 3000), responsable, str(b.observaciones, 3000), c.me.name];
+    if (id) { var f = findRow(c.m, 'Bitácora', id); if (!f || f.row[2] !== c.lab) throw fail('No encontramos esa entrada.'); putRow(c.m, 'Bitácora', f.n, v.map(cell)); }
+    else addRow(c.m, 'Bitácora', v);
+    return { id: v[0] };
+  } },
+  bitDelete: { module: 'bitacora', prep: true, write: true, run: function (c, req) {
+    var f = findRow(c.m, 'Bitácora', str(req.id, 40));
+    if (!f || f.row[2] !== c.lab) throw fail('No encontramos esa entrada.');
+    table(c.m, 'Bitácora').deleteRow(f.n);
+    return {};
+  } }
+};
+
+/** Ejecutá esta función una vez desde el editor después de actualizar el código: pide los permisos nuevos. */
+function autorizar() {
+  UrlFetchApp.fetch('https://oauth2.googleapis.com/tokeninfo?id_token=x', { muteHttpExceptions: true });
+  DriveApp.getRootFolder();
+  return 'Listo: el conector tiene los permisos que necesita.';
 }
