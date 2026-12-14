@@ -29,7 +29,7 @@
     Admin: 'Como Preparador, pero en todos los laboratorios.',
   };
   G.CONNECTOR = 3; // versión del conector que necesita esta versión del sitio
-  G.RESERVED = ['app', 'r', 'e', 'assets', 'vendor', 'privacidad', 'condiciones', 'plantillas', 'apps-script', 'test', 'www', 'admin', 'index', '404'];
+  G.RESERVED = ['app', 'r', 'e', 'assets', 'vendor', 'privacidad', 'condiciones', 'plantillas', 'apps-script', 'test', 'secretaria', 'horarios', 'www', 'admin', 'index', '404'];
   // Sistemas de una institución: cada uno se abre aparte, con su propio menú.
   G.SYSTEMS = {
     lab: { label: 'Laboratorio', path: 'laboratorio', icon: 'flask', text: 'Solicitudes de práctica: los docentes reservan materiales por día y hora, y quien prepara lleva la bitácora.', modules: ['solicitudes', 'bitacora'] },

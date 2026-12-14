@@ -56,6 +56,10 @@ práctica y bitácora) o como *Inventario* (elementos, categorías, altas y baja
 (`/e/?…&s=lab` y `/e/?…&s=inv`); sin `s` se muestra una portada para elegir. En el panel están en la barra lateral,
 bajo *Sistemas*, y se abren en una pestaña nueva.
 
+**Secretaría → Horarios.** Generador de horarios que corre en el navegador (`/secretaria/horarios/`): se cargan
+docentes, grupos y lecciones, el motor arma el horario y se imprime por grupo, por docente o como mural. Lee y escribe
+el «aSc Timetables XML» de aSc Horarios. El código está en [`horarios/`](horarios/README.md).
+
 **Configuración en un archivo.** *Institución → Exportar e importar* descarga un `.json` con nombre, laboratorios,
 módulos, miembros con roles y categorías (y, si se pide, los datos). El mismo archivo se puede importar en esta u otra
 cuenta, incluso para crear la institución desde cero.

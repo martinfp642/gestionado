@@ -89,7 +89,7 @@
   const badge = (status) => `<span class="badge bg-${G.STATUS[status].color}-lt">${G.STATUS[status].label}</span>`;
 
   // ---------- Acceso ----------
-  const NAV = [[null, null, 'Formularios y turnos'], ['', 'folders', 'Proyectos'], [null, null, 'Sistemas'], ['@lab'], ['@inv'],
+  const NAV = [[null, null, 'Formularios y turnos'], ['', 'folders', 'Proyectos'], [null, null, 'Sistemas'], ['@lab'], ['@inv'], [null, null, 'Secretaría'], ['>../secretaria/horarios/', 'calendar-time', 'Horarios'],
     [null, null, 'Institución'], ['i', 'building', 'Datos y enlaces'], ['i/miembros', 'users', 'Miembros y roles'], ['i/modulos', 'apps', 'Módulos'], ['i/migrar', 'file-import', 'Exportar e importar'], [null, null, 'Cuenta'], ['conector', 'plug', 'Conector']];
   // Los sistemas se abren aparte (pestaña nueva). Hasta que haya institución y conector, llevan a configurarlos.
   let space = null, spaceAsked = false;
@@ -100,6 +100,7 @@
     const sysLink = (k) => { const x = G.SYSTEMS[k]; return `<li class="nav-item"><a class="nav-link" data-sys="${k}" href="${space ? e(G.spaceUrl(space.d, space.id, k)) : '#/i'}" ${space ? 'target="_blank" rel="noopener"' : ''} title="${space ? 'Se abre en una pestaña nueva' : 'Primero creá la institución e instalá el conector'}">
       <span class="nav-link-icon"><i class="ti ti-${x.icon}"></i></span><span class="nav-link-title">${x.label}</span><i class="ti ti-external-link ms-auto text-secondary small"></i></a></li>`; };
     $('#side-nav').innerHTML = NAV.map(([path, icon, label]) => (path == null ? `<li class="nav-section">${label}</li>` : path.charAt(0) === '@' ? sysLink(path.slice(1))
+      : path.charAt(0) === '>' ? `<li class="nav-item"><a class="nav-link" href="${path.slice(1)}" target="_blank" rel="noopener" title="Se abre en una pestaña nueva"><span class="nav-link-icon"><i class="ti ti-${icon}"></i></span><span class="nav-link-title">${label}</span><i class="ti ti-external-link ms-auto text-secondary small"></i></a></li>`
       : `<li class="nav-item"><a class="nav-link ${active(path) ? 'active' : ''}" href="#/${path}" ${active(path) ? 'aria-current="page"' : ''}><span class="nav-link-icon"><i class="ti ti-${icon}"></i></span><span class="nav-link-title">${label}</span></a></li>`)).join('');
     $('#side-menu').classList.remove('show');
   }
