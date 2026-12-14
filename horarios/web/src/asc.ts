@@ -75,7 +75,7 @@ export function importAsc(xml: string, name = 'Horario importado de aSc'): { pro
   notes.push(`${p.classes.length} grupos, ${p.teachers.length} docentes, ${p.subjects.length} materias, ${p.rooms.length} salones y ${p.lessons.length} lecciones.`);
   notes.push(placed ? `${placed} clases ya ubicadas en la grilla.` : 'El archivo no trae el horario armado: solo los datos.');
   if (lost) notes.push(`${lost} tarjetas hacían referencia a lecciones que no están en el archivo.`);
-  if (all('lesson').length === 10 || all('card').length === 10) notes.push('Atención: aSc corta la exportación en 10 lecciones si la copia no tiene código de registro. Si faltan datos, pedí el código (es gratis para usuarios registrados) y volvé a exportar.');
+  if (all('lesson').length === 10 || all('card').length === 10) notes.push('Atención: tu licencia de aSc exporta solo 10 lecciones. Los grupos, docentes y materias vienen completos; las lecciones que faltan podés cargarlas en Datos → Lecciones, a mano o con «Importar planilla (.csv)».');
   return { project: out, notes: [...new Set(notes)] };
 }
 
