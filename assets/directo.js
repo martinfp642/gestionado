@@ -86,7 +86,8 @@
         members[k] = { rol: ROLES.includes(m.rol) ? m.rol : 'Docente', labs: (Array.isArray(m.laboratorios) ? m.laboratorios : []).filter((l) => labs.includes(l)) };
       }
       const mod = it.modulos && typeof it.modulos === 'object' ? it.modulos : {};
-      return { name, labs, sheets, bit, users, members, modules: { inventario: mod.inventario !== false, solicitudes: mod.solicitudes !== false, bitacora: !!bit && mod.bitacora !== false } };
+      const folder = typeof it.carpeta === 'string' && ID.test(it.carpeta) ? it.carpeta : '';
+      return { name, labs, sheets, bit, users, members, folder, modules: { inventario: mod.inventario !== false, solicitudes: mod.solicitudes !== false, bitacora: !!bit && mod.bitacora !== false } };
     } catch { return null; }
   }
 
@@ -443,6 +444,8 @@
       } },
     };
     function links() {
+      // si todo vive en una carpeta, alcanza con compartir la carpeta: las hojas heredan el acceso
+      if (cfg.folder) return [{ label: 'Carpeta del laboratorio', url: 'https://drive.google.com/drive/folders/' + cfg.folder, carpeta: true }];
       const out = cfg.labs.map((l) => ({ label: 'Hoja de ' + l, id: cfg.sheets[l] }));
       if (cfg.bit && !out.some((x) => x.id === cfg.bit)) out.push({ label: 'Bitácora', id: cfg.bit });
       if (!out.some((x) => x.id === cfg.users)) out.push({ label: 'Usuarios', id: cfg.users });
