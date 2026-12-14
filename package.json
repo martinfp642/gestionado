@@ -14,5 +14,6 @@
     "url": "https://github.com/martinfp642/gestionado/issues"
   },
   "homepage": "https://github.com/martinfp642/gestionado#readme",
-  "private": true
+  "private": true,
+  "license": "GPL-3.0-or-later"
 }

@@ -112,3 +112,12 @@ npm test    # prueba el conector con un Google simulado (test/fake-google.js)
 
 Estructura: `index.html` portada · `app/` panel · `r/` página pública · `assets/` código y estilos ·
 `apps-script/Code.gs` conector · `vendor/` Tabler, íconos y generador de QR.
+
+## Licencia
+
+Gestionado es software libre: se distribuye bajo la [GNU General Public License, versión 3 o posterior](LICENSE).
+Podés usarlo, estudiarlo, modificarlo y compartirlo; si distribuís una versión modificada, tiene que seguir siendo
+libre bajo la misma licencia. Se ofrece sin garantía.
+
+Lo que está en `vendor/` (Tabler, sus íconos y el generador de QR) y las dependencias de `horarios/` conservan sus
+propias licencias, que son compatibles con esta.
