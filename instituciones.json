@@ -1,2 +1,57 @@
 {
+  "hca": {
+    "nombre": "Laboratorios HCA",
+    "modo": "directo",
+    "laboratorios": [
+      "STEM",
+      "Bio-Química"
+    ],
+    "hojas": {
+      "STEM": "1w46H58534iN35C55oZHbs4jUpNc6IGX1_NME5ASVbhE",
+      "Bio-Química": "1ZUdapKn4Bk9xhMqbYehaawhl0zWTPYbi5rIffTrKbQw",
+      "bitacora": "19rvs-kBt9o87d40-8nIFUtv8_KnKXnxPfwegUT9h24A"
+    },
+    "usuarios": "1w46H58534iN35C55oZHbs4jUpNc6IGX1_NME5ASVbhE",
+    "miembros": {
+      "0a46d9766481050ec2af8db7f73d463cd5d870d2527937f7bf81d01843a8a1ff": {
+        "rol": "Preparador",
+        "laboratorios": [
+          "STEM"
+        ]
+      },
+      "6776135d3d9c2bf1f0ec8ad86db7ecbd4603d782556ffb306168cbcb719eaff5": {
+        "rol": "Preparador",
+        "laboratorios": [
+          "Bio-Química"
+        ]
+      },
+      "a60e5e67f2ba0b9cd610100aa1ec4e47763fb02560842adc61e08c31b17cd61b": {
+        "rol": "Admin",
+        "laboratorios": [
+          "STEM",
+          "Bio-Química"
+        ]
+      },
+      "e3219a14f74320bf900857c135d1727d35192e41f9e8367e68b03fcfd6a263ff": {
+        "rol": "Docente",
+        "laboratorios": [
+          "Bio-Química"
+        ]
+      },
+      "9d8877588ab518e99894a9473bc095da408ace6e0a77a14ec4196290229ef926": {
+        "rol": "Docente",
+        "laboratorios": [
+          "STEM",
+          "Bio-Química"
+        ]
+      },
+      "e34a95e647ca010a89332b4602c24d7324ce9c879d3587c7a3fc5e56404b0e87": {
+        "rol": "Docente",
+        "laboratorios": [
+          "STEM",
+          "Bio-Química"
+        ]
+      }
+    }
+  }
 }

@@ -24,7 +24,7 @@ function createFake() {
     },
     deleteRow: (n) => { rows.splice(n - 1, 1); },
   });
-  const state = { owner: 'duena@example.com', tokens: {}, access: {} }; // access: token del panel -> { aud, email }
+  const state = { owner: 'duena@example.com', tokens: {}, access: {}, acl: {}, requests: [] }; // access: token del panel -> { aud, email }
  // // tokens: credencial -> { aud, email, email_verified }
   const globals = {
     console: { error() {}, log() {} },
@@ -57,9 +57,20 @@ function createFake() {
   // ---- REST de Drive y Sheets (lo que usa el panel desde el navegador) ----
   const pub = (f) => ({ id: f.id, name: f.name, mimeType: f.mimeType, parents: f.parents, description: f.description || '', appProperties: f.appProperties || {} });
   const sheetOf = (f, range) => { const name = decodeURIComponent(range).split('!')[0].replace(/^'|'$/g, ''); return (f.sheets[name] = f.sheets[name] || []); };
-  function rest(method, url, body) {
+  function rest(method, url, body, auth) {
     const u = new URL(url), p = u.pathname;
     let m;
+    state.requests.push({ method, url: decodeURIComponent(url), body });
+    // Modo directo: quién pide (por su token) y a qué hojas tiene acceso (state.acl: id de hoja -> correos).
+    const who = state.access[String(auth || '').replace(/^Bearer /, '')] || null;
+    if (p === '/oauth2/v3/userinfo') return who ? { sub: 'x', email: who.email, email_verified: who.verified !== false } : { error: { code: 401, message: 'Invalid Credentials' } };
+    if ((m = p.match(/^\/v4\/spreadsheets\/([^/:]+)/)) && state.acl[m[1]] && !(who && state.acl[m[1]].includes(who.email))) return who ? { error: { code: 403, message: 'The caller does not have permission' } } : { error: { code: 401, message: 'Invalid Credentials' } };
+    if (p === '/upload/drive/v3/files' && method === 'POST') {
+      const meta = typeof body === 'string' ? JSON.parse((/\r\n\r\n(\{.*?\})\r\n--/.exec(body) || [])[1] || '{}') : body || {};
+      const f = { id: newId(), name: meta.name, mimeType: 'image/jpeg', parents: meta.parents || [], appProperties: {}, owner: who && who.email, upload: true };
+      files.set(f.id, f); return { id: f.id };
+    }
+    if ((m = p.match(/^\/drive\/v3\/files\/([^/]+)\/permissions$/)) && method === 'POST') { const f = files.get(m[1]); if (!f) return { error: { code: 404, message: 'No encontrado' } }; f.shared = body; return { id: 'anyoneWithLink' }; }
     if (p === '/drive/v3/about') return { user: { displayName: 'Usuario de prueba', emailAddress: 'prueba@example.com' } };
     if (p === '/drive/v3/files' && method === 'GET') {
       const q = u.searchParams.get('q') || '';
@@ -83,20 +94,53 @@ function createFake() {
       return pub(f);
     }
     if ((m = p.match(/^\/v4\/spreadsheets\/([^/:]+):batchUpdate$/))) {
-      const f = files.get(m[1]);
+      const f = files.get(m[1]); if (!f) return { error: { code: 404, message: 'No encontrado' } };
       for (const r of body.requests) {
         if (r.updateSheetProperties) { const old = Object.keys(f.sheets)[0], t = r.updateSheetProperties.properties.title; if (t && t !== old) { f.sheets = Object.fromEntries(Object.entries(f.sheets).map(([k, v]) => [k === old ? t : k, v])); } }
         if (r.addSheet) { const t = r.addSheet.properties.title; if (f.sheets[t]) return { error: { code: 400, message: 'Ya existe' } }; f.sheets[t] = []; }
+        if (r.deleteDimension) { const g = r.deleteDimension.range, rows = Object.values(f.sheets)[g.sheetId]; if (!rows || g.dimension !== 'ROWS') return { error: { code: 400, message: 'No grid with id: ' + g.sheetId } }; rows.splice(g.startIndex, g.endIndex - g.startIndex); }
       }
       return {};
     }
-    if ((m = p.match(/^\/v4\/spreadsheets\/([^/:]+)$/)) && method === 'GET') { const f = files.get(m[1]); return f ? { sheets: Object.keys(f.sheets).map((title) => ({ properties: { title } })) } : { error: { code: 404, message: 'No encontrado' } }; }
+    if ((m = p.match(/^\/v4\/spreadsheets\/([^/:]+)$/)) && method === 'GET') { const f = files.get(m[1]); return f ? { sheets: Object.keys(f.sheets).map((title, sheetId) => ({ properties: { title, sheetId } })) } : { error: { code: 404, message: 'No encontrado' } }; }
+    // Rangos A1 («Hoja!A:C», «Hoja!A2:J2», «Hoja!D5»). Las hojas marcadas con strict se portan como Sheets de verdad:
+    // una pestaña que no existe da error 400 en vez de crearse sola.
+    const a1 = (f, range) => {
+      const [nameRaw, cells = ''] = decodeURIComponent(range).split('!'), name = nameRaw.replace(/^'|'$/g, '');
+      if (!f.sheets[name]) { if (f.strict) return null; f.sheets[name] = []; }
+      const mm = /^([A-Z]*)(\d*)(?::([A-Z]*)(\d*))?$/.exec(cells) || [], colN = (c) => (c ? c.charCodeAt(0) - 65 : null);
+      return { name, rows: f.sheets[name], c0: colN(mm[1]) || 0, r0: mm[2] ? Number(mm[2]) - 1 : 0, c1: mm[3] !== undefined ? colN(mm[3]) : (cells ? colN(mm[1]) : null), r1: mm[4] ? Number(mm[4]) - 1 : (mm[3] === undefined && mm[2] ? Number(mm[2]) - 1 : null) };
+    };
+    const missing = (range) => ({ error: { code: 400, message: 'Unable to parse range: ' + decodeURIComponent(range) } });
+    const getValues = (g, raw) => {
+      const out = g.rows.slice(g.r0, g.r1 == null ? undefined : g.r1 + 1).map((r) => { const x = r.slice(g.c0, g.c1 == null ? undefined : g.c1 + 1).map((v) => (v == null ? '' : raw ? v : String(v))); while (x.length && x[x.length - 1] === '') x.pop(); return x; });
+      while (out.length && !out[out.length - 1].length) out.pop();
+      return out;
+    };
+    const setValues = (g, values) => values.forEach((r, i) => { const t = (g.rows[g.r0 + i] = g.rows[g.r0 + i] || []); r.forEach((v, j) => { t[g.c0 + j] = v; }); for (let k = 0; k < t.length; k++) if (t[k] === undefined) t[k] = ''; });
+    if ((m = p.match(/^\/v4\/spreadsheets\/([^/]+)\/values:batchGet$/))) {
+      const f = files.get(m[1]); if (!f) return { error: { code: 404, message: 'No encontrado' } };
+      const out = [];
+      for (const range of u.searchParams.getAll('ranges')) { const g = a1(f, range); if (!g) return missing(range); out.push({ range, values: getValues(g, u.searchParams.get('valueRenderOption') === 'UNFORMATTED_VALUE') }); }
+      return { valueRanges: out };
+    }
+    if ((m = p.match(/^\/v4\/spreadsheets\/([^/]+)\/values:batchUpdate$/))) {
+      const f = files.get(m[1]); if (!f) return { error: { code: 404, message: 'No encontrado' } };
+      for (const d of body.data) { const g = a1(f, d.range); if (!g) return missing(d.range); setValues(g, d.values); }
+      return {};
+    }
+    if ((m = p.match(/^\/v4\/spreadsheets\/([^/]+)\/values\/(.+?):append$/))) {
+      const f = files.get(m[1]); if (!f) return { error: { code: 404, message: 'No encontrado' } };
+      const g = a1(f, m[2]); if (!g) return missing(m[2]);
+      body.values.forEach((r) => g.rows.push(r.slice()));
+      return { updates: { updatedRows: body.values.length } };
+    }
     if ((m = p.match(/^\/v4\/spreadsheets\/([^/]+)\/values\/(.+?)(:clear)?$/))) {
       const f = files.get(m[1]); if (!f) return { error: { code: 404, message: 'No encontrado' } };
-      const rows = sheetOf(f, m[2]);
-      if (m[3]) { rows.length = 0; return {}; }
-      if (method === 'PUT') { body.values.forEach((r, i) => { rows[i] = r.slice(); }); return {}; }
-      return { values: rows.map((r) => r.map(String)) };
+      const g = a1(f, m[2]); if (!g) return missing(m[2]);
+      if (m[3]) { g.rows.length = 0; return {}; }
+      if (method === 'PUT') { setValues(g, body.values); return {}; }
+      return { values: getValues(g, u.searchParams.get('valueRenderOption') === 'UNFORMATTED_VALUE') };
     }
     return { error: { code: 404, message: 'Ruta no simulada: ' + method + ' ' + p } };
   }

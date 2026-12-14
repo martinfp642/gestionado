@@ -1,12 +1,13 @@
 // Espacio de una institución: sus miembros entran con Google y usan el inventario,
-// las solicitudes de práctica y la bitácora según su rol. Todo pasa por el conector.
+// las solicitudes de práctica y la bitácora según su rol. Los datos pasan por el conector o, si la ficha de la
+// institución dice «modo directo», por assets/directo.js (el navegador habla con las hojas de Google, sin conector).
 (function () {
   'use strict';
   const G = window.G, e = G.esc, $ = G.$, $$ = G.$$, view = $('#view');
   const DAYS = ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes'], HOURS = ['1ra', '2da', '3ra', '4ta', '5ta', '6ta', '7ma', '8va', '9na', '10ma'];
   const BIT_TYPES = ['Práctica preparada', 'Reparación', 'Mantenimiento', 'Orden y limpieza', 'Compra o recepción', 'Otro'];
   const SUGGESTED = ['Vidrio', 'Instrumentos', 'Equipos', 'Reactivos', 'Seguridad', 'Otros'];
-  let dep = null, inst = null, S = null, lab = '', sys = '';
+  let dep = null, inst = null, S = null, lab = '', sys = '', D = null; // D: respaldo directo (sin conector), si corresponde
   const key = () => 'gst-e:' + inst;
   const prep = () => S.me.role !== 'Docente';
   const has = (m) => !!S.inst.modules[m];
@@ -17,13 +18,16 @@
   const loading = () => { view.innerHTML = '<div class="gst-loading"><div class="spinner-border text-secondary" role="status"><span class="visually-hidden">Cargando…</span></div></div>'; };
   const header = (title, actions = '') => `<div class="page-header d-print-none"><div class="container-xl"><div class="row g-2 align-items-center">
     <div class="col"><div class="page-pretitle">${e(S.inst.name)} · ${e(lab)}</div><h2 class="page-title">${title}</h2></div><div class="col-auto ms-auto btn-list">${actions}</div></div></div></div>`;
-  let flash = '';
-  const page = (head, body) => { const f = flash; flash = ''; return `${head}<div class="page-body"><div class="container-xl">${f ? `<div class="alert alert-success" role="alert"><i class="ti ti-circle-check me-2"></i>${e(f)}</div>` : ''}${body}</div></div>`; };
+  let flash = '', flashMail = null; // flashMail: { href: 'mailto:…', label } para avisar por correo desde el programa de la persona
+  const page = (head, body) => { const f = flash, a = flashMail && /^mailto:/.test(flashMail.href) ? flashMail : null; flash = ''; flashMail = null;
+    return `${head}<div class="page-body"><div class="container-xl">${f ? `<div class="alert alert-success d-flex align-items-center flex-wrap gap-2" role="alert"><div class="me-auto"><i class="ti ti-circle-check me-2"></i>${e(f)}</div>${a ? `<a class="btn btn-primary" id="flash-mail" href="${e(a.href)}"><i class="ti ti-mail me-1"></i>${e(a.label)}</a>` : ''}</div>` : ''}${body}</div></div>`; };
+  // En modo directo no hay quién mande correos: se ofrece un botón que abre el programa de correo con el aviso ya escrito.
+  const aviso = (r, label) => (r && r.aviso && r.aviso.to > 0 ? { href: r.aviso.href, label } : null);
   const empty = (icon, title, text) => `<div class="card"><div class="card-body text-center py-5"><span class="avatar avatar-xl rounded-circle bg-primary-lt mb-3"><i class="ti ti-${icon} fs-1"></i></span><h3>${e(title)}</h3><p class="text-secondary mb-0">${text}</p></div></div>`;
   const photo = (url, cls = 'thumb') => (/^https:\/\//.test(url || '') ? `<a href="${e(url)}" target="_blank" rel="noopener"><img class="${cls}" src="${e(url)}" alt="Foto" loading="lazy" referrerpolicy="no-referrer"></a>` : (cls === 'thumb' ? '<span class="thumb thumb-empty"><i class="ti ti-photo-off"></i></span>' : ''));
 
   async function call(op, extra) {
-    try { return await G.script(dep, { a: 'lab', t: S.t, op, lab, ...extra }); }
+    try { return D ? await D.call(op, lab, extra) : await G.script(dep, { a: 'lab', t: S.t, op, lab, ...extra }); }
     catch (err) { if (err.code === 'auth') { signOut(err.message); err.handled = true; } throw err; }
   }
 
@@ -86,9 +90,23 @@
     if (window.google && google.accounts && google.accounts.id) return Promise.resolve();
     return new Promise((ok, bad) => { const s = document.createElement('script'); s.src = 'https://accounts.google.com/gsi/client'; s.async = true; s.onload = () => ok(); s.onerror = () => bad(new Error('No pudimos cargar el inicio de sesión de Google.')); document.head.appendChild(s); });
   }
+  // Modo directo: un solo botón. Google muestra su ventana, pide los permisos y la persona cae en su sistema.
+  function viewLoginDirect(name, note) {
+    view.innerHTML = `<div class="container container-tight py-5"><div class="card card-md"><div class="card-body text-center py-5">
+      <div class="page-pretitle mb-2">Espacio de trabajo</div><h1 class="h1 mb-3">${e(name)}</h1>
+      ${note ? `<div class="alert alert-warning text-start" role="alert">${e(note)}</div>` : ''}
+      <button class="btn btn-primary btn-lg w-100" id="d-login" type="button"><i class="ti ti-brand-google me-2"></i>Entrar con Google</button>
+      <div id="login-msg" class="text-secondary small mt-2" aria-live="polite"></div>
+      <p class="text-secondary small mt-4 mb-0">Google te va a pedir permiso para abrir las hojas de cálculo del laboratorio y para guardar en tu Drive las fotos que subas. No usamos contraseñas propias.</p></div></div></div>`;
+    $('#d-login').onclick = async (ev) => {
+      busy(ev.currentTarget, true); $('#login-msg').textContent = 'Esperando a Google…';
+      try { S = await D.signIn(true); start(); } catch (err) { if (!S && err.code !== 'stale') viewLoginDirect(name, err.message); }
+    };
+  }
   async function viewLogin(name, note) {
     document.body.classList.add('anon'); $$('.user-box').forEach((b) => { b.innerHTML = ''; });
     document.title = name + ' · Gestionado';
+    if (D) return viewLoginDirect(name, note);
     view.innerHTML = `<div class="container container-tight py-5"><div class="card card-md"><div class="card-body text-center py-5">
       <div class="page-pretitle mb-2">Espacio de trabajo</div><h1 class="h1 mb-2">${e(name)}</h1>
       <p class="text-secondary">Entrá con tu cuenta de Google. Solo pasan los correos que la institución habilitó.</p>
@@ -106,7 +124,8 @@
     } catch (err) { $('#login-msg').textContent = err.message; }
   }
   function signOut(note) {
-    const name = (S && S.inst.name) || 'Institución'; sessionStorage.removeItem(key()); S = null; $('#modal-root').innerHTML = ''; document.body.style.overflow = '';
+    const name = (S && S.inst.name) || (D && D.name) || 'Institución'; sessionStorage.removeItem(key()); S = null; $('#modal-root').innerHTML = ''; document.body.style.overflow = '';
+    if (D) { D.signOut(); return viewLogin(name, note); }
     try { google.accounts.id.disableAutoSelect(); } catch { /* sin Google cargado */ }
     viewLogin(name, note);
   }
@@ -117,6 +136,7 @@
     if (s === 'inv' && has('inventario')) { items.push(['inventario', 'box-seam', 'Inventario']); if (prep()) items.push(['categorias', 'tags', 'Categorías'], ['movimientos', 'arrows-up-down', 'Altas y bajas']); }
     if (s === 'lab' && has('solicitudes')) items.push(['solicitudes', 'clipboard-list', prep() ? 'Solicitudes' : 'Mis solicitudes']);
     if (s === 'lab' && has('bitacora') && prep()) items.push(['bitacora', 'notebook', 'Bitácora']);
+    if (D && S.me.role === 'Admin' && items.length) items.push(['usuarios', 'users', 'Usuarios']);
     return items;
   }
   const nav = () => sysItems(sys);
@@ -132,7 +152,7 @@
   function viewHome(avail) {
     document.body.classList.add('anon'); document.title = S.inst.name + ' · Gestionado'; userBox();
     view.innerHTML = `<div class="container py-5" style="max-width:52rem"><div class="text-center mb-4"><div class="page-pretitle mb-1">Espacio de trabajo</div><h1 class="h1">${e(S.inst.name)}</h1><p class="text-secondary">Elegí qué querés abrir.</p></div>
-      <div class="row row-cards justify-content-center">${avail.map((s) => `<div class="col-md-6"><a class="card card-link h-100 text-reset text-decoration-none" href="${e(sysUrl(s))}"><div class="card-body text-center py-5">
+      <div class="row row-cards justify-content-center">${avail.map((s) => `<div class="col-md-6"><a class="card card-link h-100 text-reset text-decoration-none" data-sys="${s}" href="${e(sysUrl(s))}"><div class="card-body text-center py-5">
         <span class="avatar avatar-xl bg-primary-lt mb-3"><i class="ti ti-${G.SYSTEMS[s].icon} fs-1"></i></span><h2 class="h2 mb-2">${G.SYSTEMS[s].label}</h2><p class="text-secondary mb-0">${G.SYSTEMS[s].text}</p></div></a></div>`).join('')}</div></div>`;
   }
   function chrome() {
@@ -143,7 +163,7 @@
     const pick = $('#lab-pick'); if (pick) pick.onchange = () => { lab = pick.value; localStorage.setItem(key() + ':lab', lab); route(); };
     $('#side-nav').innerHTML = nav().map(([p, icon, label]) => `<li class="nav-item"><a class="nav-link ${p === here ? 'active' : ''}" href="#/${p}" ${p === here ? 'aria-current="page"' : ''}><span class="nav-link-icon"><i class="ti ti-${icon}"></i></span><span class="nav-link-title">${label}</span></a></li>`).join('');
     const others = systems().filter((x) => x !== sys);
-    $('#side-nav').insertAdjacentHTML('beforeend', others.length ? `<li class="nav-section">Otros sistemas</li>${others.map((x) => `<li class="nav-item"><a class="nav-link" href="${e(sysUrl(x))}"><span class="nav-link-icon"><i class="ti ti-${G.SYSTEMS[x].icon}"></i></span><span class="nav-link-title">${G.SYSTEMS[x].label}</span></a></li>`).join('')}` : '');
+    $('#side-nav').insertAdjacentHTML('beforeend', others.length ? `<li class="nav-section">Otros sistemas</li>${others.map((x) => `<li class="nav-item"><a class="nav-link" data-sys="${x}" href="${e(sysUrl(x))}"><span class="nav-link-icon"><i class="ti ti-${G.SYSTEMS[x].icon}"></i></span><span class="nav-link-title">${G.SYSTEMS[x].label}</span></a></li>`).join('')}` : '');
     $('#side-menu').classList.remove('show'); userBox();
   }
   const VIEWS = {};
@@ -179,7 +199,7 @@
         <div class="row g-2 ${dist ? '' : 'd-none'}" id="f-dist-box">${[['bueno', 'Bueno'], ['regular', 'Regular'], ['fuera', 'Fuera de servicio']].map(([k, l]) => `<div class="col-4"><label class="form-label small" for="f-${k}">${l}</label><input class="form-control" id="f-${k}" type="number" min="0" step="1" value="${dist ? it[k] : 0}"></div>`).join('')}
           <div class="col-12 form-hint">Los tres números tienen que sumar la cantidad total.</div></div></div>
       <div class="col-12"><label class="form-label" for="f-foto">Foto</label>${it && it.foto ? `<div class="d-flex align-items-center gap-3 mb-2">${photo(it.foto)}<label class="form-check mb-0"><input class="form-check-input" type="checkbox" id="f-nofoto"><span class="form-check-label">Quitar la foto actual</span></label></div>` : ''}
-        <input class="form-control" id="f-foto" type="file" accept="image/jpeg,image/png,image/webp"><div class="form-hint">Se achica antes de subir. Queda en la carpeta de la institución.</div></div></div>`,
+        <input class="form-control" id="f-foto" type="file" accept="image/jpeg,image/png,image/webp"><div class="form-hint">${D ? 'Se achica antes de subir. Queda en tu Google Drive, en la carpeta «Gestionado Archivos/Laboratorio».' : 'Se achica antes de subir. Queda en la carpeta de la institución.'}</div></div></div>`,
     onOpen: (f) => { $('#f-dist', f).onchange = (ev) => $('#f-dist-box', f).classList.toggle('d-none', !ev.target.checked); },
     onSubmit: async (f) => {
       const v = (id) => $('#f-' + id, f).value.trim(), file = $('#f-foto', f).files[0], no = $('#f-nofoto', f);
@@ -310,8 +330,9 @@
     };
     if (items.length) {
       drawMats(); $('#mat-q').oninput = drawMats;
-      $('#mat-list').addEventListener('change', (ev) => { const id = ev.target.dataset.mat; if (!id) return; const it = items.find((x) => x.id === id), n = Math.min(it.cantidad, Math.max(0, parseInt(ev.target.value, 10) || 0));
-        if (n) chosen.set(id, n); else chosen.delete(id); drawMats(); });
+      let drawing = false; // al redibujar la lista, el navegador puede volver a avisar el cambio del campo que se quita
+      $('#mat-list').addEventListener('change', (ev) => { const id = ev.target.dataset.mat; if (!id || drawing) return; const it = items.find((x) => x.id === id), n = Math.min(it.cantidad, Math.max(0, parseInt(ev.target.value, 10) || 0));
+        if (n) chosen.set(id, n); else chosen.delete(id); drawing = true; try { drawMats(); } finally { drawing = false; } });
     }
     $('#s-desde').onchange = (ev) => { const h = $('#s-hasta'); h.min = ev.target.value; if (h.value < ev.target.value) h.value = ev.target.value; };
     $('#sol-form').onsubmit = async (ev) => {
@@ -322,7 +343,8 @@
       if (!dias) { err.textContent = 'Marcá al menos una hora en la tabla de días y horas.'; return; }
       if (!materiales && !sol.extra) { err.textContent = 'Indicá al menos un material.'; return; }
       busy(ev.submitter, true);
-      try { const r = await call('solSave', { sol }); flash = r.mail ? 'Solicitud enviada. Se avisó por correo a quien prepara.' : 'Solicitud enviada.'; location.hash = '#/solicitudes'; }
+      try { const r = await call('solSave', { sol }); flashMail = aviso(r, 'Avisar por correo');
+        flash = r.mail ? 'Solicitud enviada. Se avisó por correo a quien prepara.' : flashMail ? 'Solicitud enviada. Quien prepara ya la ve en su lista; si querés, avisale también por correo.' : D ? 'Solicitud enviada. Quien prepara ya la ve en su lista.' : 'Solicitud enviada.'; location.hash = '#/solicitudes'; }
       catch (x) { if (x.handled) return; busy(ev.submitter, false); err.textContent = x.message; }
     };
   }
@@ -330,14 +352,14 @@
     if (sub === 'nueva') return viewNewSol();
     const { sols } = await call('sols'), can = prep(), pend = sols.filter((x) => x.estado !== 'Preparada'), ready = sols.filter((x) => x.estado === 'Preparada');
     let tab = 'pend';
-    const card = (s) => `<div class="col-lg-6"><div class="card sol-card h-100" data-id="${e(s.id)}"><div class="card-header"><div><h3 class="card-title mb-0">${e(s.practica)}</h3><div class="text-secondary small">${e(s.docente)} · pedida el ${e(fdate(s.fecha))}</div></div>
+    const card = (s) => `<div class="col-lg-6"><div class="card sol-card h-100" data-id="${e(s.id)}"><div class="card-header"><div><h3 class="card-title mb-0">${e(s.practica)}</h3><div class="text-secondary small">${e(s.docente)}${s.fecha ? ' · pedida el ' + e(fdate(s.fecha)) : ''}</div></div>
       <div class="card-actions"><span class="badge bg-${s.estado === 'Preparada' ? 'green' : 'orange'}-lt">${s.estado === 'Preparada' ? 'Preparada' : 'Pendiente'}</span></div></div>
       <div class="card-body"><dl class="mb-0"><dt>Período</dt><dd>${e(fdate(s.desde))}${s.hasta !== s.desde ? ' al ' + e(fdate(s.hasta)) : ''}</dd><dt>Días y horas</dt><dd class="pre-line">${e(s.dias)}</dd>
         ${s.materiales ? `<dt>Materiales</dt><dd class="pre-line">${e(s.materiales)}</dd>` : ''}${s.extra ? `<dt>Adicionales</dt><dd class="pre-line">${e(s.extra)}</dd>` : ''}
-        ${s.estado === 'Preparada' ? `<dt>Preparó</dt><dd>${e(s.preparador)}${s.observaciones ? `<div class="pre-line text-secondary">${e(s.observaciones)}</div>` : ''}</dd>${s.foto ? `<dd>${photo(s.foto, 'photo-lg')}</dd>` : ''}` : ''}</dl></div>
+        ${s.estado === 'Preparada' ? `${s.preparador ? `<dt>Preparó</dt><dd>${e(s.preparador)}${s.observaciones ? `<div class="pre-line text-secondary">${e(s.observaciones)}</div>` : ''}</dd>` : s.observaciones ? `<dt>Observaciones de quien preparó</dt><dd class="pre-line">${e(s.observaciones)}</dd>` : ''}${s.foto ? `<dd>${photo(s.foto, 'photo-lg')}</dd>` : ''}` : ''}</dl></div>
       ${can && s.estado !== 'Preparada' ? '<div class="card-footer text-end"><button class="btn btn-primary" data-ready><i class="ti ti-check me-1"></i>Marcar como preparada</button></div>' : ''}</div></div>`;
     view.innerHTML = page(header(can ? 'Solicitudes de práctica' : 'Mis solicitudes', '<a class="btn btn-primary" href="#/solicitudes/nueva"><i class="ti ti-plus me-1"></i>Nueva solicitud</a>'),
-      !sols.length ? empty('clipboard-list', 'Sin solicitudes', can ? 'Cuando un docente pida materiales, la solicitud aparece acá y te llega un correo.' : 'Pedí los materiales de tu próxima práctica con «Nueva solicitud».')
+      !sols.length ? empty('clipboard-list', 'Sin solicitudes', can ? (D ? 'Cuando un docente pida materiales, la solicitud aparece acá.' : 'Cuando un docente pida materiales, la solicitud aparece acá y te llega un correo.') : 'Pedí los materiales de tu próxima práctica con «Nueva solicitud».')
         : `<ul class="nav nav-pills mb-3" role="tablist"><li class="nav-item"><button class="nav-link active" data-tab="pend" role="tab">${can ? 'A preparar' : 'Pendientes'} (${pend.length})</button></li><li class="nav-item"><button class="nav-link" data-tab="ready" role="tab">Preparadas (${ready.length})</button></li></ul><div class="row row-cards" id="sol-list"></div>`);
     if (!sols.length) return;
     const draw = () => { const list = tab === 'pend' ? pend : ready; $$('[data-tab]').forEach((b) => { b.classList.toggle('active', b.dataset.tab === tab); b.setAttribute('aria-selected', b.dataset.tab === tab); });
@@ -346,10 +368,10 @@
     $$('[data-tab]').forEach((b) => { b.onclick = () => { tab = b.dataset.tab; draw(); }; });
     $('#sol-list').onclick = (ev) => {
       const b = ev.target.closest('[data-ready]'); if (!b) return; const s = sols.find((x) => x.id === b.closest('[data-id]').dataset.id);
-      modal({ title: 'Marcar como preparada', submit: 'Confirmar y avisar', body: `<p>Práctica: <strong>${e(s.practica)}</strong> · ${e(s.docente)}. Se le avisa por correo y queda anotado en la bitácora.</p>
+      modal({ title: 'Marcar como preparada', submit: D ? 'Confirmar' : 'Confirmar y avisar', body: `<p>Práctica: <strong>${e(s.practica)}</strong> · ${e(s.docente)}. ${D ? 'Queda anotado en la bitácora. Después vas a poder avisarle por correo con un botón.' : 'Se le avisa por correo y queda anotado en la bitácora.'}</p>
         <div class="mb-3"><label class="form-label" for="r-obs">Observaciones</label><textarea class="form-control" id="r-obs" rows="3" maxlength="2000" placeholder="Dónde quedó el material, faltantes, cuidados…"></textarea></div>
         <label class="form-label" for="r-foto">Foto de lo preparado (opcional)</label><input class="form-control" id="r-foto" type="file" accept="image/jpeg,image/png,image/webp">`,
-      onSubmit: async (f) => { const r = await call('solReady', { id: s.id, obs: $('#r-obs', f).value.trim(), foto: await compress($('#r-foto', f).files[0]) }); done(r.mail ? 'Solicitud preparada. Se avisó por correo al docente.' : 'Solicitud preparada.'); } });
+      onSubmit: async (f) => { const r = await call('solReady', { id: s.id, obs: $('#r-obs', f).value.trim(), foto: await compress($('#r-foto', f).files[0]) }); flashMail = aviso(r, 'Avisar al docente por correo'); done(r.mail ? 'Solicitud preparada. Se avisó por correo al docente.' : flashMail ? 'Solicitud preparada. El docente ya la ve como preparada; si querés, avisale también por correo.' : 'Solicitud preparada.'); } });
     };
   };
 
@@ -385,14 +407,65 @@
     $('#bit-export').onclick = () => exportCsv('bitacora', [['Fecha', 'Tipo', 'Tarea', 'Materiales', 'Responsable', 'Observaciones', 'Registró'], ...bits.map((x) => [x.fecha, x.tipo, x.tarea, x.items, x.responsable, x.observaciones, x.autor])]);
   };
 
+  // ---------- usuarios (solo modo directo, solo Admin) ----------
+  VIEWS.usuarios = async () => {
+    const { users, fijos, hojas } = await D.call('users');
+    users.sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
+    const userForm = (u) => modal({ title: u ? 'Editar persona' : 'Agregar persona', body: `<div class="mb-3"><label class="form-label required" for="u-nombre">Nombre</label><input class="form-control" id="u-nombre" maxlength="80" value="${e(u ? u.nombre : '')}" required></div>
+      <div class="mb-3"><label class="form-label required" for="u-email">Cuenta de Google (correo)</label><input class="form-control" id="u-email" type="email" maxlength="200" value="${e(u ? u.email : '')}" autocomplete="off" required><div class="form-hint">Tiene que ser el correo con el que la persona entra a Google.</div></div>
+      <div class="mb-3"><label class="form-label required" for="u-rol">Rol</label><select class="form-select" id="u-rol">${Object.keys(G.ROLES).map((r) => `<option ${u && u.rol === r ? 'selected' : ''}>${e(r)}</option>`).join('')}</select><div class="form-hint" id="u-rol-text"></div></div>
+      <fieldset id="u-labs"><legend class="form-label">Laboratorios</legend>${S.inst.labs.map((l) => `<label class="form-check"><input class="form-check-input" type="checkbox" value="${e(l)}" ${!u || u.labs.includes(l) ? 'checked' : ''}><span class="form-check-label">${e(l)}</span></label>`).join('')}</fieldset>
+      ${u ? '' : '<div class="alert alert-info mt-3 mb-0">Después de agregarla, <strong>compartile las hojas de cálculo</strong> (botones «Compartir» de esta pantalla) con permiso para editar. Sin eso no va a poder entrar.</div>'}`,
+    onOpen: (f) => { const sync = () => { const r = $('#u-rol', f).value; $('#u-rol-text', f).textContent = G.ROLES[r] || ''; $('#u-labs', f).classList.toggle('d-none', r === 'Admin'); }; $('#u-rol', f).onchange = sync; sync(); },
+    onSubmit: async (f) => {
+      await call('userSave', { user: { id: u ? u.id : '', nombre: $('#u-nombre', f).value.trim(), email: $('#u-email', f).value.trim(), rol: $('#u-rol', f).value, labs: $$('#u-labs input:checked', f).map((x) => x.value) } });
+      done(u ? 'Persona actualizada.' : 'Persona agregada. Acordate de compartirle las hojas de cálculo.');
+    } });
+    view.innerHTML = page(header('Usuarios', '<button class="btn btn-primary" id="u-new"><i class="ti ti-plus me-1"></i>Agregar persona</button>'), `
+      <div class="alert alert-info" role="note"><h4 class="alert-title">Cada cuenta nueva necesita dos cosas</h4>
+        <div>1. Estar en esta lista, con su rol. 2. Tener permiso para <strong>editar</strong> las hojas de cálculo: abrí cada una, tocá «Compartir» y agregá su correo. Este sitio no puede compartirlas por vos.</div>
+        <div class="btn-list mt-2">${hojas.map((h) => (/^https:\/\/docs\.google\.com\//.test(h.url) ? `<a class="btn btn-sm" href="${e(h.url)}" target="_blank" rel="noopener"><i class="ti ti-share me-1"></i>Compartir: ${e(h.label)}</a>` : '')).join('')}</div></div>
+      ${!users.length ? empty('users', 'La lista está vacía', 'Agregá a las personas que van a usar el sistema.') : `<div class="card"><div class="table-responsive"><table class="table table-vcenter card-table"><thead><tr><th>Nombre</th><th>Cuenta de Google</th><th>Rol</th><th>Laboratorios</th><th class="w-1"></th></tr></thead>
+        <tbody id="u-rows">${users.map((u) => `<tr data-id="${e(u.id)}"><td class="fw-medium">${e(u.nombre)}</td><td>${e(u.email)}</td><td><span class="badge bg-primary-lt">${e(u.rol)}</span></td><td>${u.rol === 'Admin' ? 'Todos' : e(u.labs.join(', ')) || '<span class="text-secondary">—</span>'}</td>
+          <td><div class="btn-list flex-nowrap"><button class="btn btn-sm" data-act="edit">Editar</button><button class="btn btn-sm btn-icon" data-act="del" aria-label="Quitar a ${e(u.nombre)}" title="Quitar"><i class="ti ti-trash"></i></button></div></td></tr>`).join('')}</tbody></table></div></div>`}
+      ${fijos ? `<p class="text-secondary small mt-3">Además hay ${fijos} ${fijos === 1 ? 'cuenta habilitada' : 'cuentas habilitadas'} desde la configuración del sitio (se guarda solo una huella de cada correo, por eso no aparecen acá). Si una de esas personas también está en esta lista, vale lo que diga esta lista.</p>` : ''}`);
+    $('#u-new').onclick = () => userForm(null);
+    const list = $('#u-rows'); if (list) list.onclick = (ev) => {
+      const b = ev.target.closest('[data-act]'); if (!b) return; const u = users.find((x) => x.id === b.closest('tr').dataset.id);
+      if (b.dataset.act === 'edit') userForm(u);
+      else confirmBox('Quitar a la persona', `Vas a quitar a <strong>${e(u.nombre)}</strong> (${e(u.email)}) de la lista. Para que tampoco pueda abrir las hojas de cálculo, quitale también el acceso desde «Compartir».`, 'Quitar', async () => { await call('userDelete', { id: u.id }); done('Persona quitada de la lista.'); });
+    };
+  };
+
   // ---------- arranque ----------
   function start() { lab = localStorage.getItem(key() + ':lab') || ''; route(); }
-  sys = ({ inv: 'inv', inventario: 'inv', lab: 'lab', laboratorio: 'lab' })[(new URLSearchParams(location.search).get('s') || '').toLowerCase()] || '';
+  const sysOf = () => ({ inv: 'inv', inventario: 'inv', lab: 'lab', laboratorio: 'lab' })[(new URLSearchParams(location.search).get('s') || '').toLowerCase()] || '';
+  // Modo directo: la sesión vive en la pestaña, así que se cambia de sistema sin recargar la página.
+  document.addEventListener('click', (ev) => {
+    const a = D && S && ev.target.closest && ev.target.closest('a[data-sys]'); if (!a || ev.ctrlKey || ev.metaKey || ev.shiftKey || ev.button) return;
+    ev.preventDefault(); history.pushState(null, '', sysUrl(a.dataset.sys)); sys = sysOf(); route();
+  });
+  window.addEventListener('popstate', () => { if (D && S && sysOf() !== sys) { sys = sysOf(); route(); } });
+  async function bootDirect(it, k) {
+    const cfg = G.directo && G.directo.parse(it);
+    if (!cfg) return message('link-off', 'secondary', 'Este enlace no es válido', 'Pedile el enlace correcto a quien administra tu institución.');
+    D = G.directo.create(cfg, k); inst = 'directo-' + k;
+    if (!D.remembered()) return viewLogin(cfg.name);
+    // Ya había entrado en este navegador: se intenta renovar sin preguntar. Si el navegador no deja abrir la ventana
+    // de Google sin un clic (o tarda), queda el botón «Entrar con Google» a la vista.
+    let shown = false;
+    const wait = setTimeout(() => { shown = true; viewLogin(cfg.name); }, 5000);
+    try { const r = await D.signIn(false); clearTimeout(wait); if (!S) { S = r; start(); } }
+    catch (err) { clearTimeout(wait); if (!S && err.code !== 'stale' && (!shown || err.code !== 'popup')) viewLogin(cfg.name, err.code === 'popup' || err.code === 'auth' ? '' : err.message); }
+  }
+  sys = sysOf();
   async function boot() {
     const p = new URLSearchParams(location.search), k = (p.get('k') || '').toLowerCase();
     loading();
     try {
-      if (k) { const list = await (await fetch('../instituciones.json', { cache: 'no-store' })).json(); const it = Object.prototype.hasOwnProperty.call(list, k) ? list[k] : null; if (it) { dep = it.d; inst = it.i; } }
+      if (k) { const list = await (await fetch('../instituciones.json', { cache: 'no-store' })).json(); const it = Object.prototype.hasOwnProperty.call(list, k) ? list[k] : null;
+        if (it && it.modo === 'directo') return bootDirect(it, k);
+        if (it) { dep = it.d; inst = it.i; } }
       else { dep = G.parseDep(p.get('d')); inst = p.get('i'); }
     } catch { /* se informa abajo */ }
     if (!dep || !inst || !/^[\w-]{10,}$/.test(inst)) return message('link-off', 'secondary', 'Este enlace no es válido', 'Pedile el enlace correcto a quien administra tu institución.');

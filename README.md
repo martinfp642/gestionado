@@ -84,6 +84,57 @@ del sistema anterior no se copian.
 **Requisitos.** El conector tiene que ser la versión 3 o posterior (panel → *Conector* → *Actualizar el conector*), y
 la pantalla de consentimiento de Google tiene que estar publicada (o los miembros cargados como usuarios de prueba).
 
+## Modo directo (sin conector)
+
+Para una institución que ya tiene sus hojas de cálculo y no quiere instalar el conector. El espacio (`/e/`, o su
+dirección corta, por ejemplo `/hca`, `/hca/laboratorio`, `/hca/inventario`) funciona igual, pero `assets/directo.js`
+reemplaza al conector: cada persona toca **Entrar con Google**, acepta los permisos y **su propio navegador** lee y
+escribe las hojas con la API de Google Sheets. No hay nada que instalar ni que migrar.
+
+**Cómo funciona.**
+- Usa las hojas del sistema anterior **tal como están**: en la hoja de cada laboratorio las pestañas `Inventario`,
+  `Categorias`, `AltasBajas`, `Solicitudes` (y `Usuarios` en una de ellas), y `Bitacora` en una hoja compartida. Mismas
+  columnas y mismos formatos; solo se crea una pestaña si falta, con los títulos de siempre.
+- Permisos que pide Google: ver y editar hojas de cálculo (`spreadsheets`), guardar archivos propios de la aplicación en
+  Drive (`drive.file`, para las fotos) y el correo de la cuenta. El token vive en la memoria de la pestaña; en el
+  navegador solo queda una marca de «ya entró» para renovar la sesión sin preguntar.
+- Las fotos van al Drive de quien las sube, a «Gestionado Archivos/Laboratorio», visibles para quien tenga el enlace, y
+  en la hoja queda la misma dirección de miniatura que usaba el sistema anterior (las fotos viejas se siguen viendo).
+- La columna `Password` de `Usuarios` (herencia del sistema anterior) **nunca se pide, se muestra ni se escribe**; en
+  las filas nuevas queda vacía. Conviene borrar su contenido en la hoja: ya no sirve para nada.
+
+**Quién entra.** La ficha de la institución en `instituciones.json` lleva `"modo": "directo"`, los laboratorios, el
+identificador de cada hoja (`hojas`, más `bitacora` y `usuarios`) y `miembros`: las cuentas habilitadas, guardadas como
+**huella SHA-256 del correo** (en minúsculas, sin espacios), cada una con su `rol` y sus `laboratorios`. En el
+repositorio no hay correos ni nombres. Además vale la pestaña `Usuarios`: si la cuenta tiene una fila ahí, mandan el
+rol y los laboratorios de esa fila, y una cuenta que solo está en `Usuarios` también entra. Quien es *Admin* administra
+esa lista desde el espacio, en **Usuarios**.
+
+**Agregar una cuenta.** Hay que hacer dos cosas:
+1. Habilitarla: desde el espacio (*Usuarios → Agregar persona*, lo hace un Admin) **o** agregando su huella a `miembros`
+   en `instituciones.json`. La huella se calcula así:
+   ```
+   printf '%s' correo@ejemplo.com | sha256sum
+   ```
+   y la línea queda `"<huella>": { "rol": "Docente", "laboratorios": ["STEM"] }` (roles: `Docente`, `Preparador`, `Admin`).
+2. **Compartirle las hojas de cálculo** con permiso para editar (botón «Compartir» de Google en cada hoja; la pantalla
+   *Usuarios* tiene los enlaces). El sitio no puede compartirlas. Si falta este paso, al entrar se le avisa a la
+   persona qué tiene que pedir.
+
+**Qué se pierde frente al conector.**
+- **Los roles los hace cumplir solo la interfaz.** Como cada miembro puede editar las hojas en Google, un docente podría
+  abrirlas y cambiar el inventario, o darse otro rol en `Usuarios`. Con el conector los miembros no tienen acceso a la
+  hoja y las reglas se revisan en cada pedido. El modo directo es para equipos que se tienen confianza.
+- **No hay correos automáticos.** Donde el conector avisa (solicitud nueva, solicitud preparada), acá aparece un botón
+  que abre el programa de correo de la persona con el mensaje ya escrito; lo envía ella.
+- **Google muestra «app no verificada».** El permiso `spreadsheets` es de los que Google llama sensibles: hasta que la
+  aplicación pase la verificación de Google, cada persona ve ese aviso (Configuración avanzada → Ir a…), o hay que
+  cargar las cuentas como usuarios de prueba en la pantalla de consentimiento (hasta 100).
+- Dos personas guardando a la vez no se pisan filas (la fila se busca por su ID justo antes de escribir), pero no hay
+  un candado como en el conector.
+- Una huella no es un secreto fuerte: quien conozca o adivine un correo puede comprobar si está en la lista. Sirve
+  para no publicar la nómina, no para ocultarla de alguien decidido.
+
 ## Votación: cómo se protege el secreto
 
 - Solo votan los correos del padrón, una vez cada uno; se valida el correo con un código de 6 dígitos (10 minutos, 5 intentos).
@@ -107,7 +158,7 @@ npm start   # sirve el sitio en http://localhost:3000
 ```
 
 ```bash
-npm test    # prueba el conector con un Google simulado (test/fake-google.js)
+npm test    # prueba el conector y el modo directo con un Google simulado (test/fake-google.js)
 ```
 
 Estructura: `index.html` portada · `app/` panel · `r/` página pública · `assets/` código y estilos ·
