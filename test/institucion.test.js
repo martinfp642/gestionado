@@ -28,6 +28,9 @@ test('acceso: solo entran correos habilitados, con un inicio de sesión emitido 
   assert.deepEqual([out.ok, out.code], [false, 'auth']);
   assert.equal(login('doc@hca.edu.uy', 'otro-sitio.apps.googleusercontent.com').ok, false); // token emitido para otro sitio
   assert.equal(g.script({ a: 'instLogin', i, credential: 'inventada' }).ok, false);
+  // conector sin autorizar: el mensaje dice qué hacer en vez de culpar a la cuenta
+  g.state.noFetch = true; const sin = login('ana@example.com'); g.state.noFetch = false;
+  assert.equal(sin.ok, false); assert.match(sin.error, /autorizar/);
   assert.equal(g.script({ a: 'lab', t: 'no-existe', op: 'inv', lab: 'STEM' }).code, 'auth');
 });
 

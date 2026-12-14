@@ -351,11 +351,15 @@ function membersWith(m, role, labName) {
     return r[2] === role && String(r[3]).split(',').map(function (x) { return x.trim(); }).indexOf(labName) >= 0 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(r[0]);
   }).map(function (r) { return String(r[0]).trim(); });
 }
+var NEEDS_AUTH = 'Al conector le falta un permiso. Quien lo instaló tiene que abrir el editor de Apps Script, ejecutar la función «autorizar», aceptar los permisos y volver a implementar una versión nueva.';
 /** Comprueba con Google que el inicio de sesión es auténtico y fue emitido para Gestionado. */
 function verifyGoogle(credential) {
-  var bad = 'No pudimos comprobar tu cuenta de Google. Volvé a iniciar sesión.', j;
+  var bad = 'No pudimos comprobar tu cuenta de Google. Volvé a iniciar sesión.', j, r;
+  // Si falla el pedido en sí (y no la respuesta de Google), al conector le falta el permiso para conectarse:
+  // pasa cuando se pegó el código nuevo sin ejecutar «autorizar».
+  try { r = UrlFetchApp.fetch('https://oauth2.googleapis.com/tokeninfo?id_token=' + encodeURIComponent(str(credential, 5000)), { muteHttpExceptions: true }); }
+  catch (err) { console.error(err); throw fail(NEEDS_AUTH); }
   try {
-    var r = UrlFetchApp.fetch('https://oauth2.googleapis.com/tokeninfo?id_token=' + encodeURIComponent(str(credential, 5000)), { muteHttpExceptions: true });
     if (r.getResponseCode() !== 200) throw new Error('rechazado');
     j = JSON.parse(r.getContentText());
   } catch (err) { throw denied(bad); }
@@ -588,6 +592,7 @@ var OLD = { inv: ['Inventario'], cats: ['Categorias', 'Categorías'], movs: ['Al
 /** Comprueba que el pedido viene del panel con la sesión de quien es dueño de este conector. */
 function ownerOnly(req) {
   var bad = 'Solo quien instaló el conector puede hacer esto. Volvé a iniciar sesión en el panel.', email = '';
+  try { UrlFetchApp.fetch('https://oauth2.googleapis.com/tokeninfo?access_token=x', { muteHttpExceptions: true }); } catch (err) { console.error(err); throw fail(NEEDS_AUTH); }
   try {
     var tk = str(req.token, 4000);
     var r = UrlFetchApp.fetch('https://oauth2.googleapis.com/tokeninfo?access_token=' + encodeURIComponent(tk), { muteHttpExceptions: true });
