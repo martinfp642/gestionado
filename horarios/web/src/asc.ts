@@ -14,7 +14,7 @@ export function importAsc(xml: string, name = 'Horario importado de aSc'): { pro
   if (doc.querySelector('parsererror') || !doc.querySelector('timetable')) throw new Error('El archivo no es un «aSc Timetables XML». En aSc elegí Archivo → Exportar → aSc Timetables XML.');
   const all = (tag: string) => Array.from(doc.getElementsByTagName(tag)), at = (e: Element, k: string) => (e.getAttribute(k) || '').trim();
   const p = emptyProject(name), notes: string[] = [];
-  p.school = at(doc.querySelector('timetable')!, 'displayname');
+  const shown = at(doc.querySelector('timetable')!, 'displayname'); p.school = /^aSc\b/i.test(shown) ? '' : shown; // aSc pone ahí el nombre del formato, no el de la institución
   // módulos
   const periods = all('period').map((e) => ({ key: at(e, 'period') || at(e, 'name'), name: at(e, 'short') || at(e, 'name') || at(e, 'period'), start: at(e, 'starttime'), end: at(e, 'endtime') })).filter((x) => x.key);
   if (periods.length) p.periods = periods.slice(0, 20).map(({ name, start, end }) => ({ name, start, end }));
@@ -51,12 +51,24 @@ export function importAsc(xml: string, name = 'Horario importado de aSc'): { pro
     p.lessons.push({ id, subject, teachers: has('t', at(e, 'teacherids') || at(e, 'teacherid')), classes, groups: list(at(e, 'groupids')).filter((g) => groupOk.has(g)).map((g) => ids.get('g:' + g)!), count: Math.max(0, Math.round(week / per)), duration: Math.min(per, n), rooms: has('r', at(e, 'classroomids')) });
   }
   // tarjetas: dónde quedó cada lección en el horario de aSc
+  // aSc escribe una fila por módulo: una clase doble son dos filas seguidas del mismo día, que acá se vuelven a unir.
   const cards: Card[] = []; let lost = 0;
+  const rows = new Map<string, { day: number; per: number; room: string | null }[]>();
   for (const e of all('card')) {
     const lesson = lessonAt.get(at(e, 'lessonid')), day = at(e, 'days').indexOf('1'), per = periodAt.get(at(e, 'period'));
     if (!lesson) { lost++; continue; }
     const ok = day >= 0 && day < p.days.length && per != null && per < n;
-    cards.push({ id: uid('c'), lesson, slot: ok ? day * n + per! : null, room: has('r', at(e, 'classroomids'))[0] || null, fixed: false });
+    if (!rows.has(lesson)) rows.set(lesson, []);
+    rows.get(lesson)!.push({ day: ok ? day : -1, per: ok ? per! : -1, room: has('r', at(e, 'classroomids'))[0] || null });
+  }
+  for (const [lesson, list] of rows) {
+    const dur = p.lessons.find((l) => l.id === lesson)?.duration || 1, loose = list.filter((x) => x.day < 0);
+    const seen = list.filter((x) => x.day >= 0).sort((x, y) => x.day - y.day || x.per - y.per);
+    for (let i = 0; i < seen.length;) {
+      let j = i + 1; while (j < seen.length && j - i < dur && seen[j].day === seen[i].day && seen[j].per === seen[j - 1].per + 1) j++;
+      cards.push({ id: uid('c'), lesson, slot: seen[i].day * n + seen[i].per, room: seen[i].room, fixed: false }); i = j;
+    }
+    for (let i = 0; i < loose.length; i += dur) cards.push({ id: uid('c'), lesson, slot: null, room: loose[i].room, fixed: false });
   }
   const placed = cards.filter((c) => c.slot != null).length;
   const out = syncCards({ ...p, cards });
@@ -89,7 +101,7 @@ export function exportAsc(p: Project): string {
       const owner = (g: string) => p.classes.find((k) => k.divisions.some((dv) => dv.groups.some((x) => x.id === g)))?.id;
       const groups = l.classes.flatMap((k) => { const own = l.groups.filter((g) => owner(g) === k); return own.length ? own : [wholeId(k)]; });
       return row('lesson', { id: l.id, classids: l.classes.join(','), subjectid: l.subject, periodspercard: l.duration, periodsperweek: (l.count * l.duration).toFixed(1), teacherids: l.teachers.join(','), classroomids: l.rooms.join(','), groupids: groups.join(','), capacity: '*', seminargroup: '', termsdefid: 'TALL', weeksdefid: 'WALL', daysdefid: 'DANY', partner_id: '' }); })),
-    table('cards', 'lessonid,classroomids,period,weeks,terms,days', p.cards.filter((c) => c.slot != null && lessons.has(c.lesson)).map((c) => row('card', { lessonid: c.lesson, classroomids: c.room || '', period: (c.slot! % p.periods.length) + 1, weeks: '1', terms: '1', days: bits(Math.floor(c.slot! / p.periods.length)) }))),
+    table('cards', 'lessonid,classroomids,period,weeks,terms,days', p.cards.filter((c) => c.slot != null && lessons.has(c.lesson)).flatMap((c) => Array.from({ length: lessons.get(c.lesson)!.duration }, (_, k) => row('card', { lessonid: c.lesson, classroomids: c.room || '', period: (c.slot! % p.periods.length) + 1 + k, weeks: '1', terms: '1', days: bits(Math.floor(c.slot! / p.periods.length)) })))),
   ];
   return `<?xml version="1.0" encoding="utf-8"?>\n<timetable ascttversion="2026.1.1" importtype="database" options="idprefix:GST" displayname="${esc(p.school || p.name)}" displaycountries="uy">\n${parts.join('\n')}\n</timetable>\n`;
 }

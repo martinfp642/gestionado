@@ -60,4 +60,18 @@ describe('aSc Timetables XML', () => {
     expect(p.cards.filter((c) => c.slot != null).map((c) => c.slot).sort()).toEqual([0, 3]); expect(p.cards.length).toBe(3);
     expect(() => importAsc('<html></html>')).toThrow();
   });
+  it('une las filas por módulo que escribe aSc para las clases dobles', () => {
+    const xml = `<?xml version="1.0" encoding="windows-1252"?><timetable ascttversion="2027.7.1" importtype="database" displayname="aSc Timetables 2012 XML">
+      <periods><period name="1" short="1" period="1" starttime="7:45" endtime="8:25"/><period name="2" short="2" period="2" starttime="8:25" endtime="9:05"/><period name="3" short="3" period="3" starttime="9:10" endtime="9:50"/><period name="4" short="4" period="4" starttime="9:50" endtime="10:30"/></periods>
+      <daysdefs><daysdef id="B" name="Lunes" short="Lu" days="10000"/></daysdefs>
+      <subjects><subject id="S1" name="Matemática" short="M"/></subjects><teachers><teacher id="T1" name="Pérez, Ana" short="AP"/></teachers><classes><class id="C1" name="7°1" short="7°1"/></classes>
+      <lessons><lesson id="L1" classids="C1" subjectid="S1" periodspercard="2" periodsperweek="4.0" teacherids="T1"/><lesson id="L2" classids="C1" subjectid="S1" periodspercard="1" periodsperweek="2.0" teacherids="T1"/></lessons>
+      <cards><card lessonid="L1" period="3" days="10000"/><card lessonid="L1" period="4" days="10000"/><card lessonid="L1" period="1" days="01000"/><card lessonid="L1" period="2" days="01000"/>
+        <card lessonid="L2" period="4" days="00001"/><card lessonid="L2" period="1" days="00010"/></cards></timetable>`;
+    const { project: p } = importAsc(xml);
+    expect(p.school).toBe(''); expect(p.cards.length).toBe(4);
+    expect(p.cards.map((c) => c.slot).sort((a, b) => a! - b!)).toEqual([2, 4, 12, 19]);
+    const back = importAsc(exportAsc(p)).project;
+    expect(back.cards.map((c) => c.slot).sort((a, b) => a! - b!)).toEqual([2, 4, 12, 19]);
+  });
 });
