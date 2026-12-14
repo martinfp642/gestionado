@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type CSSProperties } from 'react';
-import { isRunning, useStore } from './store';
-import { applySolution, compile, index, ink, WEIGHT_LABELS, type Index, type Placed, type Project, type Teacher, type Weights } from './modelo';
+import { clock, estimate, isRunning, useStore } from './store';
+import { applySolution, compile, index, ink, WEIGHTS, WEIGHT_LABELS, type Index, type Placed, type Project, type Teacher, type Weights } from './modelo';
 import { exportIcal } from './formatos';
 import { download } from './util';
 import { blockers, evaluate, probe, type Blockers, type Probe, type Report } from './motor';
@@ -66,7 +66,8 @@ function useReport(p: Project, running: boolean) {
 }
 
 function Generacion({ report }: { report: Report | null }) {
-  const { gen, generate, pause, resume, stop, project } = useStore(), run = isRunning(gen), placed = project!.cards.some((c) => c.slot != null);
+  const { gen, generate, pause, resume, stop, project } = useStore(), run = isRunning(gen), placed = project!.cards.some((c) => c.slot != null), budget = useStore((s) => s.budget);
+  const active = Boolean(gen && gen.workers > 0), limit = gen && gen.unplaced > 0 && gen.seconds > budget ? budget * 2 : budget, left = gen ? Math.max(0, limit - gen.seconds) : 0;
   return <div className="gen">
     {!gen || gen.workers === 0 ? <>
       <button className="btn primario" onClick={() => generate(false)}>▶ Generar horario</button>
@@ -75,23 +76,40 @@ function Generacion({ report }: { report: Report | null }) {
       {run ? <button className="btn" onClick={pause}>⏸ Pausar</button> : <button className="btn primario" onClick={resume}>▶ Seguir</button>}
       <button className="btn" onClick={stop}>■ Detener</button>
       <span className="pulso" aria-hidden="true" data-on={run} />
+      <span className="avance"><progress max={limit || 1} value={gen ? Math.min(gen.seconds, limit) : 0} aria-label="Avance de la generación" /><small>{run ? (left < 1 ? 'Terminando…' : `Faltan unos ${clock(left)} (puede terminar antes)`) : 'En pausa'}</small></span>
     </>}
+    {!active && <span className="dato"><small>Duración estimada</small><b>{clock(estimate(project!))}</b></span>}
     <span className="dato"><small>Sin ubicar</small><b className={report && report.unplaced.length ? 'mal' : 'bien'}>{report ? report.unplaced.length : '—'}</b></span>
-    <span className="dato"><small>Costo</small><b>{report ? fmt(report.cost - report.parts.unplaced) : '—'}</b></span>
-    {gen && <><span className="dato"><small>Tiempo</small><b>{gen.seconds.toFixed(0)} s</b></span><span className="dato"><small>Pruebas</small><b>{gen.iterations > 1e6 ? (gen.iterations / 1e6).toFixed(1) + ' M' : fmt(gen.iterations)}</b></span>
+    {gen && <><span className="dato"><small>Tiempo</small><b>{gen.seconds.toFixed(0)} s</b></span><span className="dato"><small>Combinaciones probadas</small><b>{gen.iterations > 1e6 ? (gen.iterations / 1e6).toFixed(1) + ' M' : fmt(gen.iterations)}</b></span>
       {gen.workers > 0 && <span className="dato"><small>Motores</small><b>{gen.workers}</b></span>}</>}
   </div>;
 }
 
+const LEVELS: [string, number][] = [['No importa', 0], ['Poco', 0.3], ['Normal', 1], ['Mucho', 3], ['Muchísimo', 10]];
+/** Resumen del horario en palabras: qué quedó bien y qué se podría mejorar. */
 function Calidad({ p, report }: { p: Project; report: Report }) {
-  const { change } = useStore(), keys = Object.keys(WEIGHT_LABELS) as Exclude<keyof Weights, 'unplaced'>[];
-  const worst = p.teachers.map((t, i) => ({ t, gaps: report.teacher_gaps[i] || 0, days: report.teacher_days[i] || 0 })).filter((x) => x.gaps > 0).sort((a, b) => b.gaps - a.gaps).slice(0, 8);
-  const classes = p.classes.map((k, i) => ({ k, gaps: report.class_gaps[i] || 0 })).filter((x) => x.gaps > 0);
-  return <section className="panel"><h3>Calidad</h3>
-    <table className="pesos"><thead><tr><th>Criterio</th><th title="Cuánto importa: más alto, más se evita">Peso</th><th>Costo</th></tr></thead><tbody>{keys.map((k) => <tr key={k}><td title={WEIGHT_LABELS[k][1]}>{WEIGHT_LABELS[k][0]}</td>
-      <td><input className="in num" type="number" min={0} max={100000} aria-label={'Peso: ' + WEIGHT_LABELS[k][0]} value={p.weights[k]} onChange={(e) => change((q) => ({ ...q, weights: { ...q.weights, [k]: Math.max(0, Math.min(100000, Math.round(Number(e.target.value) || 0))) } }), 'w' + k)} /></td><td className="n">{fmt(report.parts[k])}</td></tr>)}</tbody></table>
-    {classes.length > 0 && <p className="mal-t">Grupos con horas libres: {classes.map((x) => `${x.k.name} (${x.gaps})`).join(', ')}</p>}
-    {worst.length > 0 && <><h4>Docentes con más horas puente</h4><ul className="lista">{worst.map((x) => <li key={x.t.id}>{x.t.name} <small>{x.gaps} puente · {x.days} días</small></li>)}</ul></>}
+  const { change } = useStore(), w = p.weights, n = (k: Exclude<keyof Weights, 'unplaced'>) => (w[k] > 0 ? Math.round(report.parts[k] / w[k]) : 0), mod = (x: number) => `${x} ${x === 1 ? 'módulo' : 'módulos'}`;
+  const placed = p.cards.filter((c) => c.slot != null).length, come = report.teacher_days.filter((d) => d > 0), days = come.reduce((a, b) => a + b, 0);
+  const gapClasses = p.classes.map((k, i) => ({ name: k.name, g: report.class_gaps[i] || 0 })).filter((x) => x.g > 0), gapTeachers = p.teachers.map((t, i) => ({ name: t.name, g: report.teacher_gaps[i] || 0 })).filter((x) => x.g > 0).sort((a, b) => b.g - a.g);
+  const late = placed && w.hard_late > 0 ? report.parts.hard_late / w.hard_late / placed : 0;
+  const rows: { k: Exclude<keyof Weights, 'unplaced'>; title: string; ok: boolean | null; text: string; more?: string }[] = [
+    { k: 'class_gap', title: 'Horas libres de los grupos', ok: !gapClasses.length, text: gapClasses.length ? mod(n('class_gap')) + ' sin clase en el medio del día' : 'Ninguna', more: gapClasses.map((x) => `${x.name} (${x.g})`).join(', ') },
+    { k: 'class_late_start', title: 'Grupos que entran más tarde', ok: n('class_late_start') === 0, text: n('class_late_start') ? mod(n('class_late_start')) + ' vacíos al comienzo del día' : 'Todos entran a primera hora' },
+    { k: 'teacher_gap', title: 'Horas puente de docentes', ok: !gapTeachers.length, text: gapTeachers.length ? mod(n('teacher_gap')) + ' de espera entre clases' : 'Ninguna', more: gapTeachers.slice(0, 6).map((x) => `${x.name} (${x.g})`).join(', ') },
+    { k: 'teacher_day', title: 'Días que vienen los docentes', ok: null, text: come.length ? `${(days / come.length).toFixed(1).replace('.', ',')} días por semana en promedio` : 'Todavía no hay clases ubicadas' },
+    { k: 'teacher_avoid', title: 'Clases en horarios que el docente prefiere evitar', ok: n('teacher_avoid') === 0, text: n('teacher_avoid') ? mod(n('teacher_avoid')) : 'Ninguna' },
+    { k: 'teacher_consec', title: 'Docentes con demasiados módulos seguidos', ok: n('teacher_consec') === 0, text: n('teacher_consec') ? mod(n('teacher_consec')) + ' por encima de su máximo' : 'Ninguno' },
+    { k: 'repeat_day', title: 'Misma materia dos veces en el día', ok: n('repeat_day') === 0, text: n('repeat_day') ? `${n('repeat_day')} ${n('repeat_day') === 1 ? 'vez' : 'veces'}` : 'Nunca' },
+    { k: 'hard_late', title: 'Materias exigentes en las últimas horas', ok: late < 0.5 ? true : null, text: late < 0.5 ? 'Casi ninguna' : late < 1.5 ? 'Algunas' : 'Bastantes' }];
+  const level = (k: keyof Weights) => { const r = WEIGHTS[k] ? w[k] / WEIGHTS[k] : 0; return LEVELS.reduce((best, l, i) => (Math.abs(l[1] - r) < Math.abs(LEVELS[best][1] - r) ? i : best), 0); };
+  const head = report.unplaced.length ? [`Faltan ubicar ${report.unplaced.length} ${report.unplaced.length === 1 ? 'clase' : 'clases'}`, 'mal'] : !placed ? ['Todavía no hay horario', ''] : gapClasses.length ? ['Completo, pero con horas libres para algunos grupos', 'regular'] : ['Completo y sin horas libres para los grupos', 'bien'];
+  return <section className="panel calidad"><h3>¿Cómo quedó?</h3>
+    <p className={'titular ' + head[1]}>{head[0]}</p>
+    <ul className="puntos">{rows.map((r) => <li key={r.k} className={r.ok === true ? 'ok' : r.ok === false ? 'ojo' : 'info'}><span aria-hidden="true">{r.ok === true ? '✓' : r.ok === false ? '!' : '•'}</span><div><b>{r.title}</b><em>{r.text}</em>{r.more && <small>{r.more}</small>}</div></li>)}</ul>
+    <details className="importa"><summary>Elegir qué importa más</summary>
+      <p className="ayuda">El motor trata de evitar primero lo que marques como más importante. Después de cambiarlo, tocá «Mejorar el actual».</p>
+      {rows.map((r) => <label key={r.k}><span title={WEIGHT_LABELS[r.k][1]}>{r.title}</span><select className="in" value={level(r.k)} onChange={(e) => change((q) => ({ ...q, weights: { ...q.weights, [r.k]: Math.round(WEIGHTS[r.k] * LEVELS[Number(e.target.value)][1]) } }))}>{LEVELS.map((l, i) => <option key={i} value={i}>{l[0]}</option>)}</select></label>)}
+    </details>
   </section>;
 }
 
