@@ -30,7 +30,12 @@
   };
   G.CONNECTOR = 3; // versión del conector que necesita esta versión del sitio
   G.RESERVED = ['app', 'r', 'e', 'assets', 'vendor', 'privacidad', 'condiciones', 'plantillas', 'apps-script', 'test', 'www', 'admin', 'index', '404'];
-  G.spaceUrl = (dep, id) => new URL(`../e/?d=${dep}&i=${id}`, location.href).href;
+  // Sistemas de una institución: cada uno se abre aparte, con su propio menú.
+  G.SYSTEMS = {
+    lab: { label: 'Laboratorio', path: 'laboratorio', icon: 'flask', text: 'Solicitudes de práctica: los docentes reservan materiales por día y hora, y quien prepara lleva la bitácora.', modules: ['solicitudes', 'bitacora'] },
+    inv: { label: 'Inventario', path: 'inventario', icon: 'box-seam', text: 'Elementos de cada laboratorio con categorías, ubicación, fotos, altas y bajas.', modules: ['inventario'] },
+  };
+  G.spaceUrl = (dep, id, sys) => new URL(`../e/?d=${dep}&i=${id}${sys ? '&s=' + sys : ''}`, location.href).href;
   // Botón que oculta o muestra la barra lateral en pantallas grandes; recuerda la elección.
   G.sideToggle = () => {
     const b = G.$('#side-toggle'); if (!b) return;

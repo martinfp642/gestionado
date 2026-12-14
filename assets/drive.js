@@ -149,6 +149,9 @@
       await api(`${SHEETS}/${id}/values/${range('_gestionado', 'A1')}?valueInputOption=RAW`, { method: 'PUT', body: { values: [[JSON.stringify(meta)]] } });
       await api(`${DRIVE}/files/${id}?fields=id`, { method: 'PATCH', body: { name: meta.name } });
     },
+    // Pestañas de datos de la institución (las crea el conector cuando hacen falta; acá, al importar una copia).
+    async instSheets(id) { return ((await api(`${SHEETS}/${id}?fields=sheets.properties.title`)).sheets || []).map((s) => s.properties.title); },
+    instId: async () => ((await list(`mimeType='${SHEET}' and appProperties has { key='gst' and value='i' }`, 'id'))[0] || {}).id || null,
     saveMembers: (id, members) => D.writeSheet(id, 'Miembros', [['Correo', 'Nombre', 'Rol', 'Laboratorios'], ...members.map((m) => [m.email, m.name, m.role, m.labs.join(', ')])]),
     // Reacomoda «Respuestas» cuando cambian los campos de una herramienta que ya tiene respuestas.
     // origins[i] dice qué posición tenía antes el campo i (null si es nuevo); fixed son las columnas previas a los campos.

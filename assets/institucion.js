@@ -30,6 +30,7 @@
         busy(ev.submitter, true);
         await D.createInst(name, labs); setFlash('success', 'Institución creada. Ahora agregá a las personas de tu equipo.'); go('#/i/miembros');
       };
+      $('.col-lg-5', view).insertAdjacentHTML('beforeend', `<div class="mt-3">${importCard(null)}</div>`); bindImport(null);
     }
 
     // ---------- Datos y enlace ----------
@@ -55,6 +56,8 @@
           <p>Compartí esta dirección con las personas habilitadas. Entran con su cuenta de Google; quien no esté en la lista de miembros no pasa.</p>
           <div class="input-group mb-3"><input class="form-control" id="space-url" value="${e(url)}" readonly aria-label="Enlace del espacio"><button class="btn" id="space-copy" type="button"><i class="ti ti-copy me-1"></i>Copiar</button><a class="btn" href="${e(url)}" target="_blank" rel="noopener"><i class="ti ti-external-link me-1"></i>Abrir</a></div>
           <div class="qr-thumb d-inline-block mb-3">${G.qrSvg(url)}</div>
+          <p class="mb-1">Cada sistema tiene además su enlace directo:</p><ul class="list-unstyled mb-3">${Object.entries(G.SYSTEMS).map(([k, x]) => { const u = active ? new URL('../' + m.slug + '/' + x.path, location.href).href : G.spaceUrl(d, inst.id, k);
+            return `<li class="mb-1"><i class="ti ti-${x.icon} me-1"></i>${x.label}: <a href="${e(u)}" target="_blank" rel="noopener" data-syslink="${k}" class="text-break">${e(active ? u.replace(/^https?:\/\//, '') : 'abrir')}</a></li>`; }).join('')}</ul>
           ${!m.slug ? '<p class="text-secondary mb-0">¿Querés una dirección corta con el nombre de tu institución? Escribila en «Dirección personalizada» y guardá.</p>'
       : active ? `<p class="mb-0"><span class="badge bg-green-lt">Activa</span> La dirección <strong>${e(new URL('../' + m.slug, location.href).host)}/${e(m.slug)}</strong> ya funciona.</p>`
         : `<p><span class="badge bg-secondary-lt">Pendiente</span> La dirección corta <strong>/${e(m.slug)}</strong> ${reg ? 'está registrada con otros datos' : 'todavía no está registrada'}. Para activarla hay que agregar esta línea al archivo <code>instituciones.json</code> del sitio${reg ? ' (reemplazando la anterior)' : ''}; mientras tanto, usá el enlace largo de arriba.</p>
@@ -136,11 +139,82 @@
       };
     }
 
+    // ---------- Configuración en un archivo .json (exportar e importar) ----------
+    const DATA = { // pestañas de datos y sus columnas (las mismas que usa el conector)
+      'Inventario': ['ID', 'Laboratorio', 'Nombre', 'Cantidad', 'Estado', 'Categoría', 'Descripción', 'Ubicación', 'Foto', 'Bueno', 'Regular', 'Fuera de servicio'],
+      'Movimientos': ['ID', 'Fecha', 'Laboratorio', 'Tipo', 'ID del elemento', 'Elemento', 'Cantidad', 'Motivo', 'Usuario'],
+      'Solicitudes': ['ID', 'Fecha', 'Laboratorio', 'Práctica', 'Desde', 'Hasta', 'Días y horas', 'Materiales', 'Materiales adicionales', 'Docente', 'Correo', 'Estado', 'Observaciones', 'Preparada por', 'Foto'],
+      'Bitácora': ['ID', 'Fecha', 'Laboratorio', 'Tipo', 'Tarea', 'Materiales', 'Responsable', 'Observaciones', 'Registrado por'],
+    };
+    async function exportJson(inst, withData) {
+      const sheets = await D.instSheets(inst.id), read = async (n) => (sheets.includes(n) ? D.readSheet(inst.id, n) : []), m = inst.meta;
+      const out = { gestionado: 'institucion', version: 1, exportado: new Date().toISOString(), nombre: m.name, direccion: m.slug || '', laboratorios: m.labs, modulos: m.modules,
+        miembros: inst.members.map((x) => ({ correo: x.email, nombre: x.name, rol: x.role, laboratorios: x.labs })),
+        categorias: (await read('Categorías')).slice(1).filter((r) => r[0] && r[1]).map((r) => ({ laboratorio: r[0], nombre: r[1] })) };
+      if (withData) { out.datos = {}; for (const n of Object.keys(DATA)) { const rows = await read(n); out.datos[n] = rows.length ? rows : [DATA[n]]; } }
+      G.download(`gestionado-${m.slug || slugify(m.name) || 'institucion'}-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify(out, null, 2), 'application/json');
+    }
+    // Lee y revisa el archivo: nada de lo que trae se usa sin validar.
+    function readConfig(text) {
+      let j; try { j = JSON.parse(text); } catch { throw new Error('El archivo no es un JSON válido.'); }
+      if (!j || typeof j !== 'object' || j.gestionado !== 'institucion') throw new Error('Ese archivo no es una configuración de Gestionado.');
+      const T = (v, n) => String(v == null ? '' : v).trim().slice(0, n), arr = (v) => (Array.isArray(v) ? v : []);
+      const labs = [...new Set(arr(j.laboratorios).map((x) => T(x, 60).replace(/,/g, ' ')).filter(Boolean))].slice(0, 30);
+      if (!labs.length) throw new Error('El archivo no tiene laboratorios.');
+      const seen = new Set(), members = [];
+      for (const x of arr(j.miembros)) { const email = T(x && x.correo, 200).toLowerCase(); if (!EMAIL.test(email) || seen.has(email)) continue; seen.add(email);
+        members.push({ email, name: T(x.nombre, 80), role: G.ROLES[x.rol] ? x.rol : 'Docente', labs: labs.filter((l) => arr(x.laboratorios).map((k) => T(k, 60)).includes(l)) }); }
+      const cats = []; for (const x of arr(j.categorias)) { const l = T(x && x.laboratorio, 60), n = T(x && x.nombre, 100); if (labs.includes(l) && n && !cats.some((c) => c[0] === l && c[1] === n)) cats.push([l, n]); }
+      const mod = j.modulos && typeof j.modulos === 'object' ? j.modulos : {}, modules = {}; Object.keys(G.MODULES).forEach((k) => { modules[k] = k in mod ? Boolean(mod[k]) : true; });
+      let data = null;
+      if (j.datos && typeof j.datos === 'object') { data = {};
+        for (const [n, head] of Object.entries(DATA)) { const rows = arr(j.datos[n]); if (!rows.length) continue;
+          if (!Array.isArray(rows[0]) || head.some((h, i) => T(rows[0][i], 60) !== h)) throw new Error(`La pestaña «${n}» del archivo no tiene las columnas esperadas.`);
+          data[n] = [head, ...rows.slice(1, 20001).filter(Array.isArray).map((r) => head.map((_, i) => T(r[i], 5000)))]; } }
+      return { name: T(j.nombre, 80) || 'Institución', slug: slugify(j.direccion), labs, modules, members, cats, data };
+    }
+    async function applyConfig(inst, c, withData) {
+      const id = inst ? inst.id : await D.createInst(c.name, c.labs), base = inst ? inst.meta : {};
+      await D.saveInst(id, { ...base, type: 'inst', name: c.name, slug: c.slug && !G.RESERVED.includes(c.slug) ? c.slug : (base.slug || ''), labs: c.labs, modules: c.modules });
+      await D.saveMembers(id, c.members);
+      const sheets = await D.instSheets(id), put = async (n, rows) => { if (!sheets.includes(n)) { await D.addSheet(id, n); sheets.push(n); } await D.writeSheet(id, n, rows); };
+      const cats = withData || !sheets.includes('Categorías') ? [] : (await D.readSheet(id, 'Categorías')).slice(1).filter((r) => r[0] && r[1]).map((r) => [r[0], r[1]]);
+      c.cats.forEach((x) => { if (!cats.some((r) => r[0] === x[0] && r[1] === x[1])) cats.push(x); });
+      if (cats.length || sheets.includes('Categorías')) await put('Categorías', [['Laboratorio', 'Nombre'], ...cats]);
+      if (withData && c.data) for (const n of Object.keys(c.data)) await put(n, c.data[n]);
+    }
+    const importCard = (inst) => `<form class="card" id="json-import"><div class="card-header"><h3 class="card-title"><i class="ti ti-file-import me-1"></i>${inst ? 'Importar configuración' : '¿Ya tenés un archivo de configuración?'}</h3></div><div class="card-body">
+      <p class="text-secondary">${inst ? 'Cargá un archivo <code>.json</code> exportado desde Gestionado (de esta u otra cuenta).' : 'Cargá el <code>.json</code> exportado desde Gestionado y la institución se arma sola, con sus laboratorios, módulos y miembros.'}</p>
+      <input class="form-control" id="json-file" type="file" accept=".json,application/json" required><div id="json-info" class="mt-3"></div><div id="json-err" class="text-danger mt-2" role="alert"></div></div>
+      <div class="card-footer text-end"><button class="btn btn-primary" id="json-go" disabled>Importar</button></div></form>`;
+    function bindImport(inst) {
+      let cfg = null; const info = $('#json-info'), err = $('#json-err'), btn = $('#json-go');
+      $('#json-file').onchange = async (ev) => {
+        cfg = null; btn.disabled = true; info.innerHTML = ''; err.textContent = ''; const file = ev.target.files[0]; if (!file) return;
+        try { cfg = readConfig(await file.text()); } catch (x) { err.textContent = x.message; return; }
+        const rows = cfg.data ? Object.entries(cfg.data).map(([n, r]) => `${n}: ${r.length - 1}`).join(' · ') : '';
+        info.innerHTML = `<div class="field-row mb-0"><div class="fw-medium">${e(cfg.name)}</div><div class="text-secondary small">Laboratorios: ${cfg.labs.map(e).join(', ')}<br>${cfg.members.length} ${cfg.members.length === 1 ? 'miembro' : 'miembros'} · ${cfg.cats.length} ${cfg.cats.length === 1 ? 'categoría' : 'categorías'} · módulos: ${Object.keys(G.MODULES).filter((k) => cfg.modules[k]).map((k) => G.MODULES[k].label).join(', ') || 'ninguno'}</div>
+          ${inst ? '<div class="alert alert-warning mt-2 mb-0">Reemplaza el nombre, los laboratorios, los módulos y la lista de miembros actuales. Las categorías que falten se agregan.</div>' : ''}
+          ${cfg.data ? `<label class="form-check mt-2 mb-0"><input class="form-check-input" type="checkbox" id="json-data"><span class="form-check-label">${inst ? '<strong>Reemplazar también los datos</strong>' : 'Cargar también los datos'} que trae el archivo (${e(rows)})${inst ? '. Lo que hay ahora en esas pestañas se pierde.' : '.'}</span></label>` : ''}</div>`;
+        btn.disabled = false;
+      };
+      $('#json-import').onsubmit = async (ev) => {
+        ev.preventDefault(); if (!cfg) return; err.textContent = ''; busy(btn, true);
+        try { await applyConfig(inst, cfg, Boolean($('#json-data') && $('#json-data').checked)); setFlash('success', 'Configuración importada.'); go('#/i'); }
+        catch (x) { if (x.auth) throw x; busy(btn, false); err.textContent = 'No se pudo importar: ' + x.message; }
+      };
+    }
+
     // ---------- Migrar desde un sistema anterior ----------
     function viewMigrate(inst, d, old) {
       const KINDS = { inv: 'Inventario', cats: 'Categorías', movs: 'Altas y bajas', sols: 'Solicitudes', bits: 'Bitácora', users: 'Usuarios' };
       const flat = (s) => String(s).toLowerCase().normalize('NFD').replace(/[^a-z0-9]/g, '');
-      view.innerHTML = page(header(crumb, 'Migrar datos'), `<div class="row row-cards"><div class="col-lg-8">
+      view.innerHTML = page(header(crumb, 'Exportar e importar'), `<div class="row row-cards mb-4"><div class="col-lg-6"><div class="card h-100"><div class="card-header"><h3 class="card-title"><i class="ti ti-file-export me-1"></i>Exportar configuración</h3></div><div class="card-body">
+          <p class="text-secondary">Descargá un archivo <code>.json</code> con el nombre, los laboratorios, los módulos, los miembros con sus roles y las categorías. Sirve como copia y para llevar la misma configuración a otra cuenta.</p>
+          <label class="form-check mb-0"><input class="form-check-input" type="checkbox" id="exp-data"><span class="form-check-label">Incluir también los datos: inventario, altas y bajas, solicitudes y bitácora.</span></label></div>
+          <div class="card-footer text-end"><button class="btn btn-primary" id="exp-go" type="button"><i class="ti ti-download me-1"></i>Descargar .json</button></div></div></div>
+        <div class="col-lg-6">${importCard(inst)}</div></div>
+        <h3 class="mb-3">Traer desde un sistema anterior (hojas de cálculo)</h3><div class="row row-cards"><div class="col-lg-8">
         ${!d ? '<div class="alert alert-warning">Para migrar hace falta el conector. <a href="#/conector">Instalarlo ahora</a>.</div>' : old ? '<div class="alert alert-warning">Tu conector es de una versión anterior y todavía no sabe migrar. <a href="#/conector">Actualizalo</a> y volvé.</div>' : ''}
         <form class="card" id="mig-scan"><div class="card-header"><h3 class="card-title">1. Pegá los enlaces de tus hojas anteriores</h3></div><div class="card-body">
           <p>Abrí en Google Drive cada hoja de cálculo de tu sistema anterior, copiá la dirección de la barra del navegador y pegala acá, <strong>una por línea</strong> (por ejemplo: la de STEM, la de Bio-Química y la de la bitácora).</p>
@@ -157,6 +231,8 @@
           <p class="text-secondary">Pestañas con estos nombres: <strong>Inventario</strong>, <strong>Categorias</strong>, <strong>AltasBajas</strong>, <strong>Solicitudes</strong>, <strong>Bitacora</strong> y <strong>Usuarios</strong>, con las columnas de tu sistema anterior.</p>
           <ul class="text-secondary mb-0"><li>Se puede repetir sin duplicar: lo que ya se trajo se saltea.</li><li>Los elementos dados de baja no se traen.</li><li>Las fotos quedan apuntando a los archivos originales de tu Drive.</li>
           <li>Revisá después «Miembros y roles»: cada correo tiene que ser una cuenta de Google real.</li></ul></div></div></div></div>`);
+      bindImport(inst);
+      $('#exp-go').onclick = async (ev) => { busy(ev.currentTarget, true); try { await exportJson(inst, $('#exp-data').checked); } finally { busy($('#exp-go'), false); } };
       let sources = [];
       const ask = (body) => G.script(d, { ...body, token: G.auth.token() });
       $('#mig-scan').onsubmit = async (ev) => {

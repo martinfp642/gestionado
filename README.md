@@ -51,7 +51,16 @@ que el inicio de sesión es auténtico y fue emitido para este sitio, y revisa r
 con una pestaña por cosa (Miembros, Inventario, Categorías, Movimientos, Solicitudes, Bitácora). Los miembros no
 necesitan acceso al Drive del organizador.
 
-**Dirección corta.** Para que `gestionado.com.uy/hca` lleve al espacio de una institución, hay que agregar su línea a
+**Dos sistemas, cada uno por su lado.** El espacio de la institución se abre como *Laboratorio* (solicitudes de
+práctica y bitácora) o como *Inventario* (elementos, categorías, altas y bajas). Cada uno tiene su menú y su enlace
+(`/e/?…&s=lab` y `/e/?…&s=inv`); sin `s` se muestra una portada para elegir. En el panel están en la barra lateral,
+bajo *Sistemas*, y se abren en una pestaña nueva.
+
+**Configuración en un archivo.** *Institución → Exportar e importar* descarga un `.json` con nombre, laboratorios,
+módulos, miembros con roles y categorías (y, si se pide, los datos). El mismo archivo se puede importar en esta u otra
+cuenta, incluso para crear la institución desde cero.
+
+**Dirección corta.** Para que `gestionado.com.uy/hca` lleve al espacio de una institución (y `/hca/laboratorio` o `/hca/inventario` a cada sistema), hay que agregar su línea a
 `instituciones.json` (el panel la muestra lista para copiar en *Datos y enlace*). `404.html` hace la redirección.
 
 **Migrar desde un sistema anterior.** En *Institución → Migrar datos* se pegan los enlaces de las hojas de cálculo

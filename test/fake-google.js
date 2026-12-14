@@ -86,6 +86,7 @@ function createFake() {
       }
       return {};
     }
+    if ((m = p.match(/^\/v4\/spreadsheets\/([^/:]+)$/)) && method === 'GET') { const f = files.get(m[1]); return f ? { sheets: Object.keys(f.sheets).map((title) => ({ properties: { title } })) } : { error: { code: 404, message: 'No encontrado' } }; }
     if ((m = p.match(/^\/v4\/spreadsheets\/([^/]+)\/values\/(.+?)(:clear)?$/))) {
       const f = files.get(m[1]); if (!f) return { error: { code: 404, message: 'No encontrado' } };
       const rows = sheetOf(f, m[2]);
