@@ -123,24 +123,28 @@
 
   function vEntregas() {
     const out = S.data.Equipos.filter((x) => x.Estado === 'Entregado'), last = (id) => S.data.Movimientos.filter((m) => m.EquipoID === id && m.Tipo === 'Entrega').sort((a, b) => b.Fecha.localeCompare(a.Fecha))[0];
-    const recent = S.data.Movimientos.slice().sort((a, b) => b.Fecha.localeCompare(a.Fecha)).slice(0, 40);
+    const now = String(new Date().getFullYear()), years = [...new Set([now, ...S.data.Movimientos.map(D.yearOf)])].filter(Boolean).sort().reverse(), year = years.includes(S.year) ? S.year : now, rows = D.yearRows(S.data.Movimientos, year);
+    const who = (m) => (m ? `${e(D.nice(m.Fecha))}<div class="text-secondary small">${e(m['Registró'])}</div>` : '');
     shell(`<div class="d-flex flex-wrap gap-2 mb-3 d-print-none"><button class="btn btn-primary btn-lg" data-act="entregar"><i class="ti ti-arrow-up-right me-2"></i>Entregar un equipo</button><button class="btn btn-lg" data-act="recibir"><i class="ti ti-arrow-down-left me-2"></i>Recibir una devolución</button></div>
       <div class="card mb-3"><div class="card-header"><h3 class="card-title">Equipos entregados ahora (${out.length})</h3></div><div class="table-responsive"><table class="table table-vcenter card-table"><thead><tr><th>Equipo</th><th>Lo tiene</th><th>Desde</th><th></th></tr></thead><tbody>
         ${out.map((x) => { const m = last(x.ID); return `<tr><td class="fw-medium">${e(x.Nombre)}</td><td>${e(x.Responsable)}<div class="text-secondary small">${e(x.Correo)}</div></td><td>${e(m ? D.nice(m.Fecha) : '')}</td><td class="text-end"><button class="btn btn-sm" data-act="recibir" data-id="${e(x.ID)}">Recibir</button></td></tr>`; }).join('') || '<tr><td colspan="4" class="text-secondary text-center py-4">No hay equipos entregados: está todo devuelto.</td></tr>'}</tbody></table></div></div>
-      <div class="card"><div class="card-header"><h3 class="card-title">Últimos movimientos</h3></div><div class="table-responsive"><table class="table table-vcenter card-table"><thead><tr><th>Fecha</th><th>Qué</th><th>Equipo</th><th>Persona</th><th>Aviso</th><th></th></tr></thead><tbody>
-        ${recent.map((m) => `<tr><td>${e(D.nice(m.Fecha))}</td><td>${e(m.Tipo)}</td><td>${e(m.Equipo)}</td><td>${e(m.Persona)}</td><td>${e(m.Aviso)}</td><td class="text-end"><button class="btn btn-sm btn-ghost-secondary" data-act="acta" data-id="${e(m.ID)}">Imprimir</button></td></tr>`).join('') || '<tr><td colspan="6" class="text-secondary text-center py-4">Todavía no hay movimientos.</td></tr>'}</tbody></table></div></div>`);
+      <div class="card"><div class="card-header"><h3 class="card-title me-auto">Registro del año</h3><select class="form-select w-auto d-print-none" id="year" aria-label="Año">${years.map((y) => `<option ${y === year ? 'selected' : ''}>${e(y)}</option>`).join('')}</select><button class="btn ms-2 d-print-none" data-act="imprimir"><i class="ti ti-printer me-1"></i>Imprimir</button></div>
+        <div class="table-responsive"><table class="table table-vcenter card-table"><thead><tr><th>Equipo</th><th>Persona</th><th>Entrega · quién entregó</th><th>Devolución · quién recibió</th><th class="d-print-none"></th></tr></thead><tbody>
+        ${rows.map((r) => `<tr><td class="fw-medium">${e(r.equipo)}</td><td>${e(r.persona)}</td><td>${r.entrega ? who(r.entrega) : '<span class="text-secondary">Sin registro</span>'}</td><td>${r.devolucion ? who(r.devolucion) : '<span class="badge bg-orange-lt">Sin devolver</span>'}</td>
+          <td class="text-end d-print-none">${[r.entrega, r.devolucion].filter(Boolean).map((m) => `<button class="btn btn-sm btn-ghost-secondary" data-act="acta" data-id="${e(m.ID)}" title="Imprimir ${m.Tipo === 'Entrega' ? 'el acta de entrega' : 'la constancia de devolución'}"><i class="ti ti-printer"></i><span class="visually-hidden">Imprimir ${e(m.Tipo)}</span></button>`).join('')}</td></tr>`).join('') || `<tr><td colspan="5" class="text-secondary text-center py-4">No hay entregas ni devoluciones anotadas en ${e(year)}.</td></tr>`}</tbody></table></div>
+        <div class="card-footer text-secondary small">${rows.length} en ${e(year)} · ${rows.filter((r) => !r.devolucion).length} sin devolver</div></div>`);
   }
 
   /** Entrega o devolución, en un solo formulario guiado. */
   function movimiento(tipo, id) {
-    const back = tipo === 'Devolución', list = S.data.Equipos.filter((x) => (back ? x.Estado === 'Entregado' : x.Estado !== 'Entregado' && x.Estado !== 'De baja')).sort((a, b) => a.Nombre.localeCompare(b.Nombre, 'es', { numeric: true }));
-    if (!list.length) return toast(back ? 'No hay equipos entregados para recibir.' : 'No hay equipos disponibles para entregar. Agregalos en «Equipos».', true);
-    const pick = list.find((x) => x.ID === id) || (back && list.length === 1 ? list[0] : null);
+    const back = tipo === 'Devolución', list = S.data.Equipos.filter((x) => x.Estado !== 'De baja' && (back || x.Estado !== 'Entregado')).sort((a, b) => a.Nombre.localeCompare(b.Nombre, 'es', { numeric: true }));
+    if (!list.length) return toast(back ? 'Todavía no hay equipos cargados. Agregalos en «Equipos».' : 'No hay equipos disponibles para entregar. Agregalos en «Equipos».', true);
+    const pick = list.find((x) => x.ID === id) || null, year = String(new Date().getFullYear());
     modal(back ? 'Recibir una devolución' : 'Entregar un equipo', `
-      <div class="mb-3"><label class="form-label required" for="m-eq">1. ¿Qué equipo?</label><select class="form-select" id="m-eq" name="eq" required><option value="">Elegí…</option>${list.map((x) => `<option value="${e(x.ID)}" ${pick && pick.ID === x.ID ? 'selected' : ''}>${e(x.Nombre)}${x['Salón'] ? ' · salón ' + e(x['Salón']) : ''}${back ? ' · lo tiene ' + e(x.Responsable) : ''}</option>`).join('')}</select></div>
+      <div class="mb-3"><label class="form-label required" for="m-eq">1. ¿Qué equipo?</label><select class="form-select" id="m-eq" name="eq" required><option value="">Elegí…</option>${list.map((x) => `<option value="${e(x.ID)}" ${pick && pick.ID === x.ID ? 'selected' : ''}>${e(x.Nombre)}${x['Salón'] ? ' · salón ' + e(x['Salón']) : ''}${back && x.Estado === 'Entregado' ? ' · lo tiene ' + e(x.Responsable) : ''}</option>`).join('')}</select>${back ? '<div class="form-hint">Podés recibir cualquier equipo, aunque su entrega no esté anotada acá.</div>' : ''}</div>
       <div class="row"><div class="col-md-6 mb-3"><label class="form-label required" for="m-per">2. ¿${back ? 'Quién lo devuelve' : 'A quién se lo das'}?</label><input class="form-control" id="m-per" name="Persona" required maxlength="120" value="${e(pick && back ? pick.Responsable : '')}" placeholder="Nombre y apellido"></div>
         <div class="col-md-6 mb-3"><label class="form-label" for="m-mail">Su correo</label><input class="form-control" type="email" id="m-mail" name="Correo" maxlength="200" value="${e(pick && back ? pick.Correo : '')}" placeholder="para mandarle el comprobante"></div></div>
-      ${back ? '' : '<div class="mb-3"><label class="form-label" for="m-doc">Cédula (opcional)</label><input class="form-control" id="m-doc" name="Documento" maxlength="20"></div>'}
+      <div class="row"><div class="col-md-6 mb-3"><label class="form-label required" for="m-year">Año lectivo</label><input class="form-control" type="number" id="m-year" name="Año" min="2000" max="2100" required value="${year}"><div class="form-hint">El registro se guarda por año.</div></div>${back ? '' : '<div class="col-md-6 mb-3"><label class="form-label" for="m-doc">Cédula (opcional)</label><input class="form-control" id="m-doc" name="Documento" maxlength="20"></div>'}</div>
       <div class="row"><div class="col-md-6 mb-3"><label class="form-label" for="m-acc">3. ¿${back ? 'Qué accesorios vuelven' : 'Con qué accesorios'}?</label><input class="form-control" id="m-acc" name="Accesorios" maxlength="200" value="Cargador"></div>
         <div class="col-md-6 mb-3"><label class="form-label" for="m-est">¿En qué estado ${back ? 'vuelve' : 'está'}?</label><select class="form-select" id="m-est" name="Estado del equipo"><option>Bueno</option><option>Con detalles</option><option>Dañado</option></select></div></div>
       <div class="mb-3"><label class="form-label" for="m-obs">Observaciones</label><textarea class="form-control" id="m-obs" name="Observaciones" rows="2" maxlength="1000" placeholder="${back ? 'Por ejemplo: falta el cargador, tecla floja…' : 'Por ejemplo: para usar en el salón 12 hasta fin de año.'}"></textarea></div>
@@ -152,7 +156,7 @@
     $('#mform').onsubmit = (ev) => { ev.preventDefault(); run(async () => {
       const d = formData(), eq = list.find((x) => x.ID === d.eq); if (!eq) throw fail('Elegí el equipo.', 'form');
       if (d.Correo && !D.MAIL.test(d.Correo)) throw fail('Revisá el correo: no parece una dirección válida.', 'form');
-      const m = { ID: D.uid('m'), Fecha: D.stamp(), Tipo: tipo, EquipoID: eq.ID, Equipo: eq.Nombre, Persona: d.Persona, Correo: d.Correo, Documento: d.Documento || '', Accesorios: d.Accesorios, 'Estado del equipo': d['Estado del equipo'], Observaciones: d.Observaciones, 'Registró': S.me, Aviso: '' };
+      const m = { ID: D.uid('m'), Fecha: D.stamp(), Tipo: tipo, EquipoID: eq.ID, Equipo: eq.Nombre, Persona: d.Persona, Correo: d.Correo, Documento: d.Documento || '', Accesorios: d.Accesorios, 'Estado del equipo': d['Estado del equipo'], Observaciones: d.Observaciones, 'Registró': S.me, Aviso: '', 'Año': /^\d{4}$/.test(d['Año']) ? d['Año'] : year };
       const want = d.mail === 'on' && d.Correo, r = D.receipt(m, S.name);
       // El permiso de Gmail se pide primero, mientras el clic todavía vale para abrir la ventana de Google.
       let can = false; if (want) { try { await token(MAILSCOPE); can = true; } catch { can = false; } }
@@ -171,7 +175,7 @@
   function acta(id) {
     const m = S.data.Movimientos.find((x) => x.ID === id); if (!m) return; const back = m.Tipo === 'Devolución';
     const el = $('#acta') || document.body.appendChild(Object.assign(document.createElement('div'), { id: 'acta', className: 'd-none d-print-block' }));
-    el.innerHTML = `<div class="it-acta"><h1>${back ? 'Constancia de devolución' : 'Acta de entrega'} de equipo</h1><p class="text-secondary">${e(S.name)} · Comprobante ${e(D.receiptNo(m))}</p>
+    el.innerHTML = `<div class="it-acta"><h1>${back ? 'Constancia de devolución' : 'Acta de entrega'} de equipo</h1><p class="text-secondary">${e(S.name)} · Comprobante ${e(D.receiptNo(m))} · Año lectivo ${e(D.yearOf(m))}</p>
       <p>Montevideo, ${e(D.nice(m.Fecha))}.</p><p>${back ? `Se deja constancia de que <b>${e(m.Persona)}</b> devolvió el siguiente equipo:` : `Se deja constancia de la entrega del siguiente equipo a <b>${e(m.Persona)}</b>${m.Documento ? ', cédula de identidad ' + e(m.Documento) : ''}:`}</p>
       <table class="table"><tr><th>Equipo</th><td>${e(m.Equipo)}</td></tr><tr><th>Accesorios</th><td>${e(m.Accesorios)}</td></tr><tr><th>Estado</th><td>${e(m['Estado del equipo'])}</td></tr>${m.Observaciones ? `<tr><th>Observaciones</th><td>${e(m.Observaciones)}</td></tr>` : ''}</table>
       ${back ? '<p>Con esta devolución el equipo deja de estar a cargo de quien lo devuelve.</p>' : `<ul>${D.TERMS.map((t) => `<li>${e(t)}</li>`).join('')}</ul>`}
@@ -197,7 +201,7 @@
     if (a) { const act = a.dataset.act, id = a.dataset.id;
       if (act === 'salir') { for (const k of Object.keys(tokens)) { try { google.accounts.oauth2.revoke(tokens[k].value); } catch { /* da igual */ } delete tokens[k]; } S.me = ''; return entrada(); }
       if (act === 'entregar') return movimiento('Entrega', id); if (act === 'recibir') return movimiento('Devolución', id);
-      if (act === 'acta') return acta(id); if (act === 'importar') return importar(a);
+      if (act === 'acta') return acta(id); if (act === 'imprimir') return window.print(); if (act === 'importar') return importar(a);
       if (act === 'nuevo') return editar(S.tab); if (act === 'nueva-incidencia') { location.hash = '#/Incidencias'; S.tab = 'Incidencias'; render(); return editar('Incidencias'); }
       if (act === 'ir-equipos') { location.hash = '#/Equipos'; return; }
       if (act === 'entrar') return run(entrar, a);
@@ -206,7 +210,7 @@
   });
   document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') closeModal(); if (ev.key === 'Enter' && ev.target.classList && ev.target.classList.contains('it-row')) ev.target.click(); });
   document.addEventListener('input', (ev) => { if (ev.target.id !== 'q') return; S.q = ev.target.value; render(); const q = $('#q'); q.focus(); q.setSelectionRange(q.value.length, q.value.length); });
-  document.addEventListener('change', (ev) => { const k = ev.target.dataset && ev.target.dataset.filter; if (!k) return; (S.f[S.tab] = S.f[S.tab] || {})[k] = ev.target.value; render(); });
+  document.addEventListener('change', (ev) => { if (ev.target.id === 'year') { S.year = ev.target.value; return render(); } const k = ev.target.dataset && ev.target.dataset.filter; if (!k) return; (S.f[S.tab] = S.f[S.tab] || {})[k] = ev.target.value; render(); });
   window.addEventListener('hashchange', () => { if (!S.me) return; S.tab = decodeURIComponent(location.hash.replace(/^#\/?/, '')) || 'inicio'; S.q = ''; closeModal(); render(); });
 
   // ───── entrada

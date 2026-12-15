@@ -35,3 +35,12 @@ test('comprobantes y mensaje para Gmail', () => {
   assert.match(raw, /^To: ana@prueba\.example\r\nSubject: =\?UTF-8\?B\?/); const body = Buffer.from(raw.split('\r\n\r\n')[1].replace(/\r\n/g, ''), 'base64').toString('utf8'); assert.equal(body, r.text);
   assert.throws(() => D.mime('ana@prueba.example\r\nBcc: otro@x.example', 'a', 'b')); assert.throws(() => D.mime('a b@c.d', 'a', 'b'));
 });
+test('registro por año: quién entregó y quién recibió, también sin entrega anotada', () => {
+  const mv = (ID, Fecha, Tipo, EquipoID, Persona, who, year) => ({ ID, Fecha, Tipo, EquipoID, Equipo: 'Ceibal ' + EquipoID, Persona, 'Registró': who, 'Año': year || '' });
+  const movs = [mv('1', '2026-03-02 08:00', 'Entrega', 'a', 'Ana', 'it1', '2026'), mv('2', '2026-12-10 12:00', 'Devolución', 'a', 'Ana', 'it2', '2026'), mv('3', '2026-12-11 09:00', 'Devolución', 'b', 'Luis', 'it2', '2026'),
+    mv('4', '2026-12-14 09:00', 'Entrega', 'a', 'Eva', 'it1', '2027'), mv('5', '2025-03-01 09:00', 'Entrega', 'c', 'Leo', 'it1')];
+  const r = D.yearRows(movs, '2026'); assert.equal(r.length, 2);
+  assert.equal(r[0].entrega['Registró'], 'it1'); assert.equal(r[0].devolucion['Registró'], 'it2'); assert.equal(r[1].entrega, null); assert.equal(r[1].persona, 'Luis');
+  const n = D.yearRows(movs, '2027'); assert.equal(n.length, 1); assert.equal(n[0].devolucion, null); assert.equal(D.yearRows(movs, 2025)[0].persona, 'Leo');
+  assert.match(D.receipt(Object.assign({ Accesorios: '', Observaciones: '' }, movs[0]), 'HCA').text, /Año lectivo: 2026/);
+});

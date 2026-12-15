@@ -11,7 +11,7 @@
         { k: 'Estado', opt: ESTADOS }, { k: 'Cargador' }, { k: 'Responsable' }, { k: 'Correo', type: 'email' }, { k: 'Marca y modelo' }, { k: 'Serie' }, { k: 'IP' }, { k: 'MAC' }, { k: 'AnyDesk' }, { k: 'HDMI', long: true }, { k: 'Historial', long: true }, { k: 'Notas', long: true }, { k: 'Actualizado', auto: true }],
       list: ['Nombre', 'Nivel', 'Salón', 'Estado', 'Responsable'], filters: ['Nivel', 'Estado', 'Tipo'] },
     Movimientos: { title: 'Entregas y devoluciones', one: 'movimiento', icon: 'arrows-exchange', intro: '',
-      cols: [{ k: 'ID' }, { k: 'Fecha' }, { k: 'Tipo' }, { k: 'EquipoID' }, { k: 'Equipo' }, { k: 'Persona' }, { k: 'Correo' }, { k: 'Documento' }, { k: 'Accesorios' }, { k: 'Estado del equipo' }, { k: 'Observaciones' }, { k: 'Registró' }, { k: 'Aviso' }], list: [], filters: [] },
+      cols: [{ k: 'ID' }, { k: 'Fecha' }, { k: 'Tipo' }, { k: 'EquipoID' }, { k: 'Equipo' }, { k: 'Persona' }, { k: 'Correo' }, { k: 'Documento' }, { k: 'Accesorios' }, { k: 'Estado del equipo' }, { k: 'Observaciones' }, { k: 'Registró' }, { k: 'Aviso' }, { k: 'Año' }], list: [], filters: [] },
     Red: { title: 'Red', one: 'dispositivo de red', icon: 'network', intro: 'Access points, impresoras y equipos con IP fija.',
       cols: [{ k: 'ID' }, { k: 'Nombre', req: true }, { k: 'Tipo', opt: ['Access point', 'Impresora', 'Computadora', 'Tablet', 'Servidor', 'Otro'] }, { k: 'Modelo' }, { k: 'Sector' }, { k: 'Ubicación' }, { k: 'IP' }, { k: 'MAC' }, { k: 'Serie' }, { k: 'Versión' }, { k: 'AnyDesk' }, { k: 'Notas', long: true }],
       list: ['Nombre', 'Tipo', 'Sector', 'IP', 'MAC'], filters: ['Tipo', 'Sector'] },
@@ -92,7 +92,7 @@
     const back = m.Tipo === 'Devolución', no = receiptNo(m), lines = [
       `Hola ${m.Persona}:`, '',
       back ? `Dejamos constancia de que devolviste el siguiente equipo. Este correo es tu comprobante de devolución.` : `Dejamos constancia de que recibiste el siguiente equipo. Este correo es tu comprobante de entrega.`, '',
-      `Comprobante: ${no}`, `Fecha: ${nice(m.Fecha)}`, `Equipo: ${m.Equipo}`,
+      `Comprobante: ${no}`, `Fecha: ${nice(m.Fecha)}`, m['Año'] ? `Año lectivo: ${m['Año']}` : '', `Equipo: ${m.Equipo}`,
       m.Accesorios ? `Accesorios: ${m.Accesorios}` : '', m['Estado del equipo'] ? `Estado: ${m['Estado del equipo']}` : '', m.Observaciones ? `Observaciones: ${m.Observaciones}` : '',
       `${back ? 'Recibió' : 'Entregó'}: ${m['Registró']}`, '',
       ...(back ? ['Con esta devolución el equipo deja de estar a tu cargo.'] : TERMS.map((t) => '• ' + t)), '',
@@ -108,5 +108,18 @@
     return b64(raw).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
   }
 
-  return { TABLES, ESTADOS, SOURCES, TERMS, keys, range, letter, safe, txt, toRow, fromRows, stamp, nice, uid, norm, MAIL, importAll, receipt, receiptNo, mime };
+  /** El año lectivo de un movimiento: el anotado o, si falta, el de la fecha. */
+  const yearOf = (m) => String(m['Año'] || '').trim() || String(m.Fecha || '').slice(0, 4);
+  /** Registro de un año: una fila por préstamo, con quién entregó y quién recibió la devolución.
+   *  Una devolución sin entrega anotada (equipos que ya estaban en uso) arma su propia fila. */
+  function yearRows(movs, year) {
+    const out = [], open = new Map();
+    for (const m of movs.filter((x) => yearOf(x) === String(year) && (x.Tipo === 'Entrega' || x.Tipo === 'Devolución')).sort((a, b) => a.Fecha.localeCompare(b.Fecha))) {
+      if (m.Tipo === 'Entrega') { const r = { equipo: m.Equipo, id: m.EquipoID, persona: m.Persona, entrega: m, devolucion: null }; out.push(r); open.set(m.EquipoID, r); }
+      else { const r = open.get(m.EquipoID); if (r) { r.devolucion = m; open.delete(m.EquipoID); } else out.push({ equipo: m.Equipo, id: m.EquipoID, persona: m.Persona, entrega: null, devolucion: m }); }
+    }
+    return out.sort((a, b) => a.equipo.localeCompare(b.equipo, 'es', { numeric: true }));
+  }
+
+  return { TABLES, ESTADOS, SOURCES, TERMS, keys, range, letter, safe, txt, toRow, fromRows, stamp, nice, uid, norm, MAIL, importAll, yearOf, yearRows, receipt, receiptNo, mime };
 });
