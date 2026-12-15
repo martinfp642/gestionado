@@ -74,6 +74,12 @@ se cargan los días (con los que hay que evitar o agregar), los docentes con su 
 las materias que les quedaron. Ubica encuentros y desafíos sin que a ningún estudiante ni docente se le superpongan, deja
 moverlos a mano y saca una ficha por persona para imprimir. Es JavaScript sin compilar y los datos quedan solo en el navegador.
 
+**IT (modo directo).** Una institución puede sumar a su ficha de `instituciones.json` un bloque `it` con la hoja de
+cálculo que hace de base, la carpeta y las cuentas habilitadas (como huellas SHA-256). En `/<institución>/it` el equipo de IT
+lleva el inventario de equipos, la red, los salones, las incidencias y las cuentas, y registra entregas y devoluciones: cada
+una queda en la hoja y la persona recibe un comprobante por correo, enviado desde el Gmail de quien la registra (permiso
+`gmail.send`, que se pide recién en ese momento). No se guardan contraseñas.
+
 **Configuración en un archivo.** *Institución → Exportar e importar* descarga un `.json` con nombre, laboratorios,
 módulos, miembros con roles y categorías (y, si se pide, los datos). El mismo archivo se puede importar en esta u otra
 cuenta, incluso para crear la institución desde cero.

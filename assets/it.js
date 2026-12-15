@@ -1,0 +1,236 @@
+// Gestionado · IT: inventarios, entregas y devoluciones sobre una hoja de cálculo de la institución.
+// No hay servidor: el navegador de cada persona habla con Google con su propia cuenta.
+// SPDX-License-Identifier: GPL-3.0-or-later
+(function () {
+  'use strict';
+  const G = window.G, D = window.ItDatos, e = G.esc, $ = (s, el) => (el || document).querySelector(s), view = $('#view');
+  const SHEETS = 'https://sheets.googleapis.com/v4/spreadsheets/', SCOPES = 'https://www.googleapis.com/auth/spreadsheets email', MAILSCOPE = 'https://www.googleapis.com/auth/gmail.send';
+  const slug = (new URLSearchParams(location.search).get('k') || '').toLowerCase();
+  const S = { cfg: null, name: '', me: '', data: {}, tab: 'inicio', q: '', f: {}, busy: false };
+  const tokens = {}; // por permiso; viven solo en memoria
+  const fail = (m, code) => Object.assign(new Error(m), { code });
+
+  // ───── Google
+  function gsi() {
+    if (window.google && google.accounts && google.accounts.oauth2) return Promise.resolve();
+    return new Promise((ok, bad) => { const s = document.createElement('script'); s.src = 'https://accounts.google.com/gsi/client'; s.onload = () => ok(); s.onerror = () => bad(fail('No pudimos cargar el inicio de sesión de Google. Revisá tu conexión.')); document.head.appendChild(s); });
+  }
+  async function token(scope, prompt) {
+    const t = tokens[scope]; if (t && Date.now() < t.until) return t.value;
+    await gsi();
+    return new Promise((ok, bad) => {
+      google.accounts.oauth2.initTokenClient({ client_id: G.cfg.GOOGLE_CLIENT_ID, scope, hint: S.me || undefined,
+        callback: (r) => {
+          if (!r || r.error || !r.access_token) return bad(fail(r && r.error === 'access_denied' ? 'No aceptaste el permiso.' : 'Google no completó el pedido. Probá de nuevo.', 'google'));
+          const need = scope.split(' ').filter((x) => x.startsWith('https://'));
+          if (r.scope && !need.every((x) => String(r.scope).split(' ').includes(x))) return bad(fail('Faltó marcar un permiso en la ventana de Google. Probá de nuevo y dejá marcadas todas las casillas.', 'google'));
+          tokens[scope] = { value: r.access_token, until: Date.now() + (Math.max(120, Number(r.expires_in) || 3600) - 60) * 1000 }; ok(r.access_token);
+        },
+        error_callback: () => bad(fail('El navegador no dejó abrir la ventana de Google. Tocá el botón de nuevo.', 'popup')) }).requestAccessToken({ prompt: prompt || '' });
+    });
+  }
+  async function api(method, url, body, scope) {
+    const send = async () => fetch(url, { method, headers: Object.assign({ Authorization: 'Bearer ' + await token(scope || SCOPES) }, body == null ? {} : { 'Content-Type': 'application/json' }), body: body == null ? undefined : JSON.stringify(body) });
+    let r; try { r = await send(); if (r.status === 401) { delete tokens[scope || SCOPES]; r = await send(); } } catch (err) { if (err.code) throw err; throw fail('No pudimos conectar con Google. Revisá tu conexión.'); }
+    let j = {}; try { j = await r.json(); } catch { /* vacío */ }
+    if (r.ok) return j;
+    if (url.startsWith(SHEETS) && (r.status === 403 || r.status === 404)) throw fail(`Tu cuenta ${S.me} está habilitada, pero todavía no puede abrir la planilla. Pedí que te compartan la carpeta de IT con permiso para editar y volvé a entrar.`, 'share');
+    if (r.status === 429) throw fail('Google está recibiendo demasiados pedidos. Esperá un minuto y probá de nuevo.');
+    throw fail((scope === MAILSCOPE ? 'Gmail' : 'Google') + ' no pudo completar la operación.', 'api');
+  }
+  const batchGet = async (id, ranges) => (await api('GET', SHEETS + id + '/values:batchGet?' + ranges.map((r) => 'ranges=' + encodeURIComponent(r)).join('&') + '&valueRenderOption=UNFORMATTED_VALUE')).valueRanges.map((v) => v.values || []);
+  const tabs = Object.keys(D.TABLES);
+  async function load() { const v = await batchGet(S.cfg.hoja, tabs.map((t) => D.range(t))); tabs.forEach((t, i) => { S.data[t] = D.fromRows(t, v[i]); }); }
+  async function append(t, list) {
+    if (!list.length) return;
+    await api('POST', SHEETS + S.cfg.hoja + '/values/' + encodeURIComponent(D.range(t)) + ':append?valueInputOption=RAW&insertDataOption=INSERT_ROWS', { values: list.map((o) => D.toRow(t, o)) });
+  }
+  /** Busca la fila por ID justo antes de escribir, por si otra persona movió filas. */
+  async function rowOf(t, id) { const col = (await batchGet(S.cfg.hoja, [`${t}!A1:A5000`]))[0]; const i = col.findIndex((r, n) => n > 0 && D.txt(r[0]).trim() === id); if (i < 0) throw fail('Ese registro ya no está en la planilla. Actualizá la página.', 'gone'); return i + 1; }
+  async function update(t, o) { const n = await rowOf(t, o.ID); await api('PUT', SHEETS + S.cfg.hoja + '/values/' + encodeURIComponent(D.range(t, n)) + '?valueInputOption=RAW', { values: [D.toRow(t, o)] }); }
+  async function remove(t, id) { const n = await rowOf(t, id); await api('POST', SHEETS + S.cfg.hoja + '/values/' + encodeURIComponent(D.range(t, n)) + ':clear', {}); }
+  async function sendMail(to, subject, text) { await api('POST', 'https://gmail.googleapis.com/gmail/v1/users/me/messages/send', { raw: D.mime(to, subject, text) }, MAILSCOPE); }
+
+  // ───── utilidades de pantalla
+  function toast(text, bad) { document.querySelectorAll('.it-toast').forEach((x) => x.remove()); const el = document.createElement('div'); el.className = 'alert alert-' + (bad ? 'danger' : 'success') + ' it-toast'; el.setAttribute('role', 'status'); el.textContent = text; document.body.appendChild(el); setTimeout(() => el.remove(), bad ? 9000 : 5000); }
+  function modal(title, body, foot) {
+    const root = $('#modal-root'); root.innerHTML = `<div class="gst-modal" role="dialog" aria-modal="true" aria-label="${e(title)}"><div class="modal-content"><div class="modal-header"><h5 class="modal-title">${e(title)}</h5><button type="button" class="btn-close" data-close aria-label="Cerrar"></button></div><form id="mform"><div class="modal-body">${body}</div><div class="modal-footer">${foot || ''}</div></form></div></div>`;
+    const first = $('input:not([type=hidden]),select,textarea', root); if (first) first.focus();
+    return root;
+  }
+  const closeModal = () => { $('#modal-root').innerHTML = ''; };
+  async function run(fn, btn) {
+    if (S.busy) return; S.busy = true; const old = btn && btn.innerHTML; if (btn) { btn.disabled = true; btn.innerHTML = '<span class="spinner-border spinner-border-sm me-2"></span>Un momento…'; }
+    try { await fn(); } catch (err) { toast(err && err.code ? err.message : 'Algo salió mal. Probá de nuevo.', true); if (!(err && err.code)) console.error(err); }
+    finally { S.busy = false; if (btn && btn.isConnected) { btn.disabled = false; btn.innerHTML = old; } }
+  }
+  const badge = (v) => { const c = { 'En el salón': 'green', Guardado: 'blue', Entregado: 'orange', 'En reparación': 'red', 'De baja': 'secondary', OK: 'green', Roto: 'red', Abierta: 'red', 'En curso': 'orange', Resuelta: 'green' }[v]; return v ? `<span class="badge bg-${c || 'secondary'}-lt">${e(v)}</span>` : ''; };
+  const field = (c, v, id) => { const name = `f-${c.k}`, lab = `<label class="form-label ${c.req ? 'required' : ''}" for="${id || name}">${e(c.k)}</label>`, hint = c.hint ? `<div class="form-hint">${e(c.hint)}</div>` : '';
+    if (c.opt) { const opts = c.opt.includes(v) || !v ? c.opt : [v, ...c.opt]; return `<div class="col-md-6 mb-3">${lab}<select class="form-select" name="${e(c.k)}" id="${id || name}" ${c.req ? 'required' : ''}><option value="">—</option>${opts.map((o) => `<option ${o === v ? 'selected' : ''}>${e(o)}</option>`).join('')}</select>${hint}</div>`; }
+    if (c.long) return `<div class="col-12 mb-3">${lab}<textarea class="form-control" rows="2" name="${e(c.k)}" id="${id || name}" maxlength="3000">${e(v)}</textarea>${hint}</div>`;
+    return `<div class="col-md-6 mb-3">${lab}<input class="form-control" type="${c.type || 'text'}" name="${e(c.k)}" id="${id || name}" value="${e(v)}" maxlength="300" ${c.req ? 'required' : ''}>${hint}</div>`; };
+  const formData = () => Object.fromEntries([...new FormData($('#mform'))].map(([k, v]) => [k, String(v).trim()]));
+
+  // ───── pantallas
+  const NAV = [['inicio', 'home', 'Inicio'], ['Equipos', 'device-laptop', 'Equipos'], ['entregas', 'arrows-exchange', 'Entregas'], ['Red', 'network', 'Red'], ['Salones', 'door', 'Salones'], ['Incidencias', 'alert-triangle', 'Incidencias'], ['Cuentas', 'users', 'Cuentas']];
+  function shell(inner) {
+    view.innerHTML = `<div class="container-xl py-3"><div class="d-flex flex-wrap align-items-center gap-2 mb-3 d-print-none"><div class="me-auto"><div class="page-pretitle">${e(S.name)}</div><h1 class="page-title">IT</h1></div><span class="text-secondary small">${e(S.me)}</span><button class="btn btn-sm" data-act="salir">Salir</button></div>
+      <ul class="nav nav-pills mb-3 d-print-none it-nav">${NAV.map(([k, i, t]) => `<li class="nav-item"><a class="nav-link ${S.tab === k ? 'active' : ''}" href="#/${k}" ${S.tab === k ? 'aria-current="page"' : ''}><i class="ti ti-${i} me-1"></i>${t}</a></li>`).join('')}</ul>${inner}</div><div id="acta" class="d-none d-print-block"></div>`;
+  }
+  function render() { if (S.tab === 'inicio') return vInicio(); if (S.tab === 'entregas') return vEntregas(); if (D.TABLES[S.tab]) return vTabla(S.tab); S.tab = 'inicio'; vInicio(); }
+  const count = (t, fn) => S.data[t].filter(fn).length;
+  const emptyBase = () => ['Equipos', 'Red', 'Salones', 'Cuentas'].every((t) => !S.data[t].length);
+
+  function vInicio() {
+    const out = count('Equipos', (x) => x.Estado === 'Entregado'), rep = count('Equipos', (x) => x.Estado === 'En reparación'), open = count('Incidencias', (x) => x.Estado !== 'Resuelta');
+    const big = (act, icon, title, text) => `<div class="col-md-6 col-lg-3"><button class="card card-link it-big w-100 text-start h-100" data-act="${act}"><div class="card-body"><i class="ti ti-${icon} it-ico"></i><div class="h3 mb-1">${title}</div><div class="text-secondary">${text}</div></div></button></div>`;
+    shell(`${emptyBase() && S.cfg.origen ? `<div class="card mb-3 border-primary"><div class="card-body"><h3 class="card-title">Primer paso: traer lo que ya tenías</h3><p class="text-secondary">La base está vacía. Podemos copiar a la base nueva los equipos Ceibal, las computadoras de gestión, la red, los salones y las cuentas que están en las planillas de la carpeta de IT. Las planillas viejas no se tocan y las contraseñas no se copian.</p><button class="btn btn-primary" data-act="importar"><i class="ti ti-download me-2"></i>Traer los datos</button></div></div>` : ''}
+      <div class="row row-cards mb-3">${G.stat('Equipos', S.data.Equipos.length, 'en el inventario')}${G.stat('Entregados', out, out ? 'en manos de alguien' : 'todo devuelto')}${G.stat('En reparación', rep, '')}${G.stat('Incidencias abiertas', open, '')}</div>
+      <h2 class="h3">¿Qué querés hacer?</h2>
+      <div class="row row-cards mb-3">${big('entregar', 'arrow-up-right', 'Entregar un equipo', 'Queda registrado y la persona recibe un comprobante por correo.')}${big('recibir', 'arrow-down-left', 'Recibir una devolución', 'Se guarda el estado en que vuelve y se manda la constancia.')}${big('nueva-incidencia', 'alert-triangle', 'Anotar un problema', 'Algo no anda en un salón o en una oficina.')}${big('ir-equipos', 'search', 'Buscar un equipo', 'Dónde está, quién lo tiene y su historial.')}</div>
+      <p class="text-secondary small">Los datos están en una hoja de cálculo de la institución: <a href="https://docs.google.com/spreadsheets/d/${e(S.cfg.hoja)}/edit" target="_blank" rel="noopener">abrir la base</a>${S.cfg.carpeta ? ` · <a href="https://drive.google.com/drive/folders/${e(S.cfg.carpeta)}" target="_blank" rel="noopener">carpeta de IT</a>` : ''}.</p>`);
+  }
+
+  function vTabla(t) {
+    const T = D.TABLES[t], q = D.norm(S.q), f = S.f[t] || {};
+    const rows = S.data[t].filter((o) => (!q || D.norm(Object.values(o).join(' ')).includes(q)) && T.filters.every((k) => !f[k] || o[k] === f[k]));
+    const values = (k) => [...new Set(S.data[t].map((o) => o[k]).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'es', { numeric: true }));
+    shell(`<p class="text-secondary">${e(T.intro)}</p>
+      <div class="d-flex flex-wrap gap-2 mb-3 d-print-none"><input class="form-control it-search" type="search" id="q" placeholder="Buscar…" value="${e(S.q)}" aria-label="Buscar">
+        ${T.filters.map((k) => `<select class="form-select w-auto" data-filter="${e(k)}" aria-label="${e(k)}"><option value="">${e(k)}: todos</option>${values(k).map((v) => `<option ${f[k] === v ? 'selected' : ''}>${e(v)}</option>`).join('')}</select>`).join('')}
+        <button class="btn btn-primary ms-auto" data-act="nuevo"><i class="ti ti-plus me-1"></i>Agregar ${e(T.one)}</button></div>
+      <div class="card"><div class="table-responsive"><table class="table table-vcenter card-table table-hover"><thead><tr>${T.list.map((k) => `<th>${e(k)}</th>`).join('')}</tr></thead><tbody>
+        ${rows.map((o) => `<tr class="it-row" data-id="${e(o.ID)}" tabindex="0">${T.list.map((k, i) => `<td class="${i ? '' : 'fw-medium'}">${/estado/i.test(k) ? badge(o[k]) : k === 'Fecha' ? e(D.nice(o[k])) : e(o[k].length > 90 ? o[k].slice(0, 90) + '…' : o[k])}</td>`).join('')}</tr>`).join('') || `<tr><td colspan="${T.list.length}" class="text-secondary text-center py-4">${S.data[t].length ? 'Nada coincide con la búsqueda.' : 'Todavía no hay nada cargado.'}</td></tr>`}</tbody></table></div>
+        <div class="card-footer text-secondary small">${rows.length} de ${S.data[t].length}</div></div>`);
+  }
+
+  function editar(t, o) {
+    const T = D.TABLES[t], isNew = !o; o = o || { Estado: t === 'Equipos' ? 'Guardado' : t === 'Incidencias' ? 'Abierta' : '' };
+    const hist = t === 'Equipos' && !isNew ? S.data.Movimientos.filter((m) => m.EquipoID === o.ID).sort((a, b) => b.Fecha.localeCompare(a.Fecha)) : [];
+    const acts = t === 'Equipos' && !isNew ? `<div class="mb-3 d-flex flex-wrap gap-2">${o.Estado === 'Entregado' ? `<button type="button" class="btn btn-primary" data-act="recibir" data-id="${e(o.ID)}">Recibir devolución</button>` : `<button type="button" class="btn btn-primary" data-act="entregar" data-id="${e(o.ID)}">Entregar a alguien</button>`}</div>` : '';
+    modal(isNew ? 'Agregar ' + T.one : o[T.list[0]] || T.title, `${acts}<div class="row">${T.cols.filter((c) => c.k !== 'ID' && !c.auto).map((c) => field(c, o[c.k] || '')).join('')}</div>
+      ${hist.length ? `<h4>Historial de entregas</h4><ul class="list-unstyled small mb-0">${hist.map((m) => `<li class="mb-1">${e(D.nice(m.Fecha))} · <b>${e(m.Tipo)}</b> · ${e(m.Persona)}${m.Observaciones ? ' · ' + e(m.Observaciones) : ''}</li>`).join('')}</ul>` : ''}`,
+      `${isNew ? '' : '<button type="button" class="btn btn-ghost-danger me-auto" data-act="borrar">Borrar</button>'}<button type="button" class="btn" data-close>Cancelar</button><button class="btn btn-primary" type="submit">Guardar</button>`);
+    $('#mform').onsubmit = (ev) => { ev.preventDefault(); run(async () => {
+      const d = Object.assign({}, o, formData()); delete d._n;
+      if (t === 'Equipos') d.Actualizado = D.stamp();
+      if (t === 'Incidencias') { if (isNew) d.Fecha = D.stamp(); d.Cerrada = d.Estado === 'Resuelta' ? o.Cerrada || D.stamp() : ''; if (isNew && !d['Reportó']) d['Reportó'] = S.me; }
+      if (isNew) { d.ID = D.uid(t[0].toLowerCase()); await append(t, [d]); } else await update(t, d);
+      await load(); closeModal(); render(); toast('Guardado.');
+    }, $('#mform [type=submit]')); };
+    const del = $('#mform [data-act=borrar]'); if (del) del.onclick = () => { if (confirm('¿Borrar este registro? No se puede deshacer.')) run(async () => { await remove(t, o.ID); await load(); closeModal(); render(); toast('Borrado.'); }, del); };
+  }
+
+  function vEntregas() {
+    const out = S.data.Equipos.filter((x) => x.Estado === 'Entregado'), last = (id) => S.data.Movimientos.filter((m) => m.EquipoID === id && m.Tipo === 'Entrega').sort((a, b) => b.Fecha.localeCompare(a.Fecha))[0];
+    const recent = S.data.Movimientos.slice().sort((a, b) => b.Fecha.localeCompare(a.Fecha)).slice(0, 40);
+    shell(`<div class="d-flex flex-wrap gap-2 mb-3 d-print-none"><button class="btn btn-primary btn-lg" data-act="entregar"><i class="ti ti-arrow-up-right me-2"></i>Entregar un equipo</button><button class="btn btn-lg" data-act="recibir"><i class="ti ti-arrow-down-left me-2"></i>Recibir una devolución</button></div>
+      <div class="card mb-3"><div class="card-header"><h3 class="card-title">Equipos entregados ahora (${out.length})</h3></div><div class="table-responsive"><table class="table table-vcenter card-table"><thead><tr><th>Equipo</th><th>Lo tiene</th><th>Desde</th><th></th></tr></thead><tbody>
+        ${out.map((x) => { const m = last(x.ID); return `<tr><td class="fw-medium">${e(x.Nombre)}</td><td>${e(x.Responsable)}<div class="text-secondary small">${e(x.Correo)}</div></td><td>${e(m ? D.nice(m.Fecha) : '')}</td><td class="text-end"><button class="btn btn-sm" data-act="recibir" data-id="${e(x.ID)}">Recibir</button></td></tr>`; }).join('') || '<tr><td colspan="4" class="text-secondary text-center py-4">No hay equipos entregados: está todo devuelto.</td></tr>'}</tbody></table></div></div>
+      <div class="card"><div class="card-header"><h3 class="card-title">Últimos movimientos</h3></div><div class="table-responsive"><table class="table table-vcenter card-table"><thead><tr><th>Fecha</th><th>Qué</th><th>Equipo</th><th>Persona</th><th>Aviso</th><th></th></tr></thead><tbody>
+        ${recent.map((m) => `<tr><td>${e(D.nice(m.Fecha))}</td><td>${e(m.Tipo)}</td><td>${e(m.Equipo)}</td><td>${e(m.Persona)}</td><td>${e(m.Aviso)}</td><td class="text-end"><button class="btn btn-sm btn-ghost-secondary" data-act="acta" data-id="${e(m.ID)}">Imprimir</button></td></tr>`).join('') || '<tr><td colspan="6" class="text-secondary text-center py-4">Todavía no hay movimientos.</td></tr>'}</tbody></table></div></div>`);
+  }
+
+  /** Entrega o devolución, en un solo formulario guiado. */
+  function movimiento(tipo, id) {
+    const back = tipo === 'Devolución', list = S.data.Equipos.filter((x) => (back ? x.Estado === 'Entregado' : x.Estado !== 'Entregado' && x.Estado !== 'De baja')).sort((a, b) => a.Nombre.localeCompare(b.Nombre, 'es', { numeric: true }));
+    if (!list.length) return toast(back ? 'No hay equipos entregados para recibir.' : 'No hay equipos disponibles para entregar. Agregalos en «Equipos».', true);
+    const pick = list.find((x) => x.ID === id) || (back && list.length === 1 ? list[0] : null);
+    modal(back ? 'Recibir una devolución' : 'Entregar un equipo', `
+      <div class="mb-3"><label class="form-label required" for="m-eq">1. ¿Qué equipo?</label><select class="form-select" id="m-eq" name="eq" required><option value="">Elegí…</option>${list.map((x) => `<option value="${e(x.ID)}" ${pick && pick.ID === x.ID ? 'selected' : ''}>${e(x.Nombre)}${x['Salón'] ? ' · salón ' + e(x['Salón']) : ''}${back ? ' · lo tiene ' + e(x.Responsable) : ''}</option>`).join('')}</select></div>
+      <div class="row"><div class="col-md-6 mb-3"><label class="form-label required" for="m-per">2. ¿${back ? 'Quién lo devuelve' : 'A quién se lo das'}?</label><input class="form-control" id="m-per" name="Persona" required maxlength="120" value="${e(pick && back ? pick.Responsable : '')}" placeholder="Nombre y apellido"></div>
+        <div class="col-md-6 mb-3"><label class="form-label" for="m-mail">Su correo</label><input class="form-control" type="email" id="m-mail" name="Correo" maxlength="200" value="${e(pick && back ? pick.Correo : '')}" placeholder="para mandarle el comprobante"></div></div>
+      ${back ? '' : '<div class="mb-3"><label class="form-label" for="m-doc">Cédula (opcional)</label><input class="form-control" id="m-doc" name="Documento" maxlength="20"></div>'}
+      <div class="row"><div class="col-md-6 mb-3"><label class="form-label" for="m-acc">3. ¿${back ? 'Qué accesorios vuelven' : 'Con qué accesorios'}?</label><input class="form-control" id="m-acc" name="Accesorios" maxlength="200" value="Cargador"></div>
+        <div class="col-md-6 mb-3"><label class="form-label" for="m-est">¿En qué estado ${back ? 'vuelve' : 'está'}?</label><select class="form-select" id="m-est" name="Estado del equipo"><option>Bueno</option><option>Con detalles</option><option>Dañado</option></select></div></div>
+      <div class="mb-3"><label class="form-label" for="m-obs">Observaciones</label><textarea class="form-control" id="m-obs" name="Observaciones" rows="2" maxlength="1000" placeholder="${back ? 'Por ejemplo: falta el cargador, tecla floja…' : 'Por ejemplo: para usar en el salón 12 hasta fin de año.'}"></textarea></div>
+      ${back ? `<div class="mb-3"><label class="form-label" for="m-dest">4. ¿Dónde queda ahora?</label><select class="form-select" id="m-dest" name="destino"><option>Guardado</option><option>En el salón</option><option>En reparación</option></select></div>` : ''}
+      <label class="form-check"><input class="form-check-input" type="checkbox" name="mail" checked><span class="form-check-label">Mandarle el comprobante por correo</span></label>
+      <div class="form-hint">Sale desde tu cuenta de Gmail. La primera vez Google te pide permiso para enviar correos.</div>`,
+      `<button type="button" class="btn" data-close>Cancelar</button><button class="btn btn-primary" type="submit">${back ? 'Registrar la devolución' : 'Registrar la entrega'}</button>`);
+    const sel = $('#m-eq'); if (back) sel.onchange = () => { const x = list.find((y) => y.ID === sel.value); if (x) { $('#m-per').value = x.Responsable; $('#m-mail').value = x.Correo; } };
+    $('#mform').onsubmit = (ev) => { ev.preventDefault(); run(async () => {
+      const d = formData(), eq = list.find((x) => x.ID === d.eq); if (!eq) throw fail('Elegí el equipo.', 'form');
+      if (d.Correo && !D.MAIL.test(d.Correo)) throw fail('Revisá el correo: no parece una dirección válida.', 'form');
+      const m = { ID: D.uid('m'), Fecha: D.stamp(), Tipo: tipo, EquipoID: eq.ID, Equipo: eq.Nombre, Persona: d.Persona, Correo: d.Correo, Documento: d.Documento || '', Accesorios: d.Accesorios, 'Estado del equipo': d['Estado del equipo'], Observaciones: d.Observaciones, 'Registró': S.me, Aviso: '' };
+      const want = d.mail === 'on' && d.Correo, r = D.receipt(m, S.name);
+      // El permiso de Gmail se pide primero, mientras el clic todavía vale para abrir la ventana de Google.
+      let can = false; if (want) { try { await token(MAILSCOPE); can = true; } catch { can = false; } }
+      if (can) { try { await sendMail(d.Correo, r.subject, r.text); m.Aviso = 'Enviado'; } catch { m.Aviso = 'No se pudo enviar'; } } else m.Aviso = want ? 'No se pudo enviar' : 'Sin correo';
+      await append('Movimientos', [m]);
+      const next = Object.assign({}, eq, back ? { Estado: d.destino, Responsable: '', Correo: '' } : { Estado: 'Entregado', Responsable: d.Persona, Correo: d.Correo }, { Actualizado: m.Fecha }); delete next._n;
+      if (d.Observaciones) next.Historial = [eq.Historial, `${D.nice(m.Fecha)} · ${tipo} (${d.Persona}): ${d.Observaciones}`].filter(Boolean).join('\n');
+      await update('Equipos', next); await load(); render();
+      const href = 'mailto:' + encodeURIComponent(d.Correo).replace(/%40/g, '@') + '?subject=' + encodeURIComponent(r.subject) + '&body=' + encodeURIComponent(r.text);
+      modal(back ? 'Devolución registrada' : 'Entrega registrada', `<div class="text-center py-2"><i class="ti ti-circle-check it-ok"></i><p class="h3 mt-2">${e(eq.Nombre)}</p><p>Comprobante <b>${e(D.receiptNo(m))}</b></p>
+        ${m.Aviso === 'Enviado' ? `<p class="text-success">El comprobante se envió a ${e(d.Correo)}.</p>` : want ? `<p class="text-danger">No pudimos enviar el correo desde tu cuenta.</p><a class="btn" href="${e(href)}">Abrir el correo para enviarlo a mano</a>` : '<p class="text-secondary">No se envió correo.</p>'}</div>`,
+        `<button type="button" class="btn" data-act="acta" data-id="${e(m.ID)}"><i class="ti ti-printer me-2"></i>Imprimir el acta</button><button type="button" class="btn btn-primary" data-close>Listo</button>`);
+    }, $('#mform [type=submit]')); };
+  }
+
+  function acta(id) {
+    const m = S.data.Movimientos.find((x) => x.ID === id); if (!m) return; const back = m.Tipo === 'Devolución';
+    const el = $('#acta') || document.body.appendChild(Object.assign(document.createElement('div'), { id: 'acta', className: 'd-none d-print-block' }));
+    el.innerHTML = `<div class="it-acta"><h1>${back ? 'Constancia de devolución' : 'Acta de entrega'} de equipo</h1><p class="text-secondary">${e(S.name)} · Comprobante ${e(D.receiptNo(m))}</p>
+      <p>Montevideo, ${e(D.nice(m.Fecha))}.</p><p>${back ? `Se deja constancia de que <b>${e(m.Persona)}</b> devolvió el siguiente equipo:` : `Se deja constancia de la entrega del siguiente equipo a <b>${e(m.Persona)}</b>${m.Documento ? ', cédula de identidad ' + e(m.Documento) : ''}:`}</p>
+      <table class="table"><tr><th>Equipo</th><td>${e(m.Equipo)}</td></tr><tr><th>Accesorios</th><td>${e(m.Accesorios)}</td></tr><tr><th>Estado</th><td>${e(m['Estado del equipo'])}</td></tr>${m.Observaciones ? `<tr><th>Observaciones</th><td>${e(m.Observaciones)}</td></tr>` : ''}</table>
+      ${back ? '<p>Con esta devolución el equipo deja de estar a cargo de quien lo devuelve.</p>' : `<ul>${D.TERMS.map((t) => `<li>${e(t)}</li>`).join('')}</ul>`}
+      <div class="it-firmas"><div>Firma de quien ${back ? 'devuelve' : 'recibe'}<br><br><br>Aclaración:</div><div>Firma por la institución<br><br><br>${e(m['Registró'])}</div></div></div>`;
+    document.body.classList.add('it-printing'); window.print(); setTimeout(() => document.body.classList.remove('it-printing'), 500);
+  }
+
+  async function importar(btn) {
+    if (!confirm('Se van a copiar los datos de las planillas viejas a la base nueva. Las planillas viejas no se modifican. ¿Seguimos?')) return;
+    await run(async () => {
+      const src = {}, miss = [];
+      for (const k of Object.keys(D.SOURCES)) { const id = S.cfg.origen[k]; if (!id) continue; try { src[k] = await batchGet(id, D.SOURCES[k]); } catch (err) { if (err.code === 'popup' || err.code === 'google') throw err; miss.push(k); } }
+      await load(); const rows = D.importAll(src), done = [];
+      for (const t of Object.keys(rows)) if (!S.data[t].length && rows[t].length) { await append(t, rows[t]); done.push(`${rows[t].length} en ${D.TABLES[t].title}`); }
+      await load(); render(); toast(done.length ? 'Listo: ' + done.join(', ') + '.' + (miss.length ? ' No pudimos leer: ' + miss.join(', ') + '.' : '') : 'No había nada nuevo para traer.', !done.length);
+    }, btn);
+  }
+
+  // ───── eventos
+  document.addEventListener('click', (ev) => {
+    if (ev.target.closest('[data-close]') || ev.target.classList.contains('gst-modal')) return closeModal();
+    const a = ev.target.closest('[data-act]');
+    if (a) { const act = a.dataset.act, id = a.dataset.id;
+      if (act === 'salir') { for (const k of Object.keys(tokens)) { try { google.accounts.oauth2.revoke(tokens[k].value); } catch { /* da igual */ } delete tokens[k]; } S.me = ''; return entrada(); }
+      if (act === 'entregar') return movimiento('Entrega', id); if (act === 'recibir') return movimiento('Devolución', id);
+      if (act === 'acta') return acta(id); if (act === 'importar') return importar(a);
+      if (act === 'nuevo') return editar(S.tab); if (act === 'nueva-incidencia') { location.hash = '#/Incidencias'; S.tab = 'Incidencias'; render(); return editar('Incidencias'); }
+      if (act === 'ir-equipos') { location.hash = '#/Equipos'; return; }
+      if (act === 'entrar') return run(entrar, a);
+      return; }
+    const row = ev.target.closest('.it-row'); if (row) editar(S.tab, S.data[S.tab].find((o) => o.ID === row.dataset.id));
+  });
+  document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') closeModal(); if (ev.key === 'Enter' && ev.target.classList && ev.target.classList.contains('it-row')) ev.target.click(); });
+  document.addEventListener('input', (ev) => { if (ev.target.id !== 'q') return; S.q = ev.target.value; render(); const q = $('#q'); q.focus(); q.setSelectionRange(q.value.length, q.value.length); });
+  document.addEventListener('change', (ev) => { const k = ev.target.dataset && ev.target.dataset.filter; if (!k) return; (S.f[S.tab] = S.f[S.tab] || {})[k] = ev.target.value; render(); });
+  window.addEventListener('hashchange', () => { if (!S.me) return; S.tab = decodeURIComponent(location.hash.replace(/^#\/?/, '')) || 'inicio'; S.q = ''; closeModal(); render(); });
+
+  // ───── entrada
+  function entrada(msg) {
+    view.innerHTML = `<div class="container-tight py-5"><div class="card card-md"><div class="card-body text-center py-5"><h1 class="mb-1">IT</h1><p class="text-secondary mb-4">${e(S.name)}</p>
+      ${msg ? `<div class="alert alert-danger text-start" role="alert">${e(msg)}</div>` : ''}<button class="btn btn-primary btn-lg" data-act="entrar"><i class="ti ti-brand-google me-2"></i>Entrar con Google</button>
+      <p class="text-secondary small mt-4 mb-0">Solo para las cuentas habilitadas del equipo de IT. Google te va a pedir permiso para ver y editar tus hojas de cálculo: se usa únicamente para la base de IT.</p></div></div></div>`;
+  }
+  async function entrar() {
+    try {
+      const t = await token(SCOPES, 'select_account');
+      const u = await (await fetch('https://www.googleapis.com/oauth2/v3/userinfo', { headers: { Authorization: 'Bearer ' + t } })).json();
+      const mail = String((u && u.email) || '').toLowerCase(); if (!mail) throw fail('Google no nos dijo con qué cuenta entraste. Probá de nuevo.', 'google');
+      const hash = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(mail)))).map((x) => x.toString(16).padStart(2, '0')).join('');
+      if (!S.cfg.miembros.includes(hash)) { delete tokens[SCOPES]; throw fail(`La cuenta ${mail} no está habilitada para IT. Si entraste con otra cuenta sin querer, probá de nuevo y elegí la correcta.`, 'member'); }
+      S.me = mail; await load(); S.tab = decodeURIComponent(location.hash.replace(/^#\/?/, '')) || 'inicio'; render();
+    } catch (err) { S.me = ''; entrada(err && err.code ? err.message : 'No pudimos entrar. Probá de nuevo.'); }
+  }
+  (async function start() {
+    try {
+      const list = await (await fetch('../../instituciones.json', { cache: 'no-store' })).json(), inst = Object.prototype.hasOwnProperty.call(list, slug) ? list[slug] : null, it = inst && inst.it;
+      if (!it || !/^[\w-]{20,}$/.test(it.hoja || '') || !Array.isArray(it.miembros)) throw 0;
+      S.cfg = { hoja: it.hoja, carpeta: /^[\w-]{10,}$/.test(it.carpeta || '') ? it.carpeta : '', miembros: it.miembros.map(String), origen: it.origen && typeof it.origen === 'object' ? Object.fromEntries(Object.entries(it.origen).filter(([k, v]) => D.SOURCES[k] && /^[\w-]{20,}$/.test(v))) : null };
+      S.name = String(it.nombre || inst.nombre || '').slice(0, 80); document.title = 'IT · ' + S.name; entrada();
+    } catch { view.innerHTML = G.message('alert-circle', 'secondary', 'No encontramos esa página', 'Revisá la dirección.'); }
+  })();
+})();

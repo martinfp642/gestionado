@@ -53,6 +53,24 @@
         ]
       }
     },
-    "carpeta": "17UTYvFhB9kCacP4DpHu2T32eMKkYnB1e"
+    "carpeta": "17UTYvFhB9kCacP4DpHu2T32eMKkYnB1e",
+    "it": {
+      "nombre": "HCA",
+      "hoja": "1nJV_rDxNNYWi9Y8x2S1YHzyS-cI0RMCkR4fMAz2pNTM",
+      "carpeta": "1NeyW84R6gIscWHgrFGVqTx9_fgHNzvQQ",
+      "origen": {
+        "distribucion": "1d3RgkEDG9iXeCyLEFMt97qFvGcCGjvhTHV5jlRSpt6Y",
+        "gestion": "1irJWy3TFDTGlZ8oA5OsoVdk_PNlPhuNxcZuO81bkCAI",
+        "accessPoints": "1oOdGyB2o_-JCIKweNjmYz0UaLYkAJbehb6viUYtdI9Q",
+        "aires": "172jZCZyWP5oeorO1lykwmKMdYCBg_SUjA7D39g2ASNc",
+        "impresoras": "1NXh14HPzYsDxbL-dOpjyh4xU-6Zj3v_JyJRYAvcNHD8",
+        "servidor": "145bisBfye-K49Nwh6urLjwx4oX7oUb2ooKxdLEeZVAM"
+      },
+      "miembros": [
+        "a60e5e67f2ba0b9cd610100aa1ec4e47763fb02560842adc61e08c31b17cd61b",
+        "18aa96faf73ca9e5b0b113f050da2877ddf8168273ab26b651c0802afd333d6b",
+        "e6625a90851f66f040a270e2f8afd2cff8ce95f11ef50cc209c849ee51660c78"
+      ]
+    }
   }
 }

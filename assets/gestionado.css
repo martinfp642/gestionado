@@ -178,3 +178,13 @@ button.horario-cell:focus-visible { outline:2px solid var(--tblr-primary); outli
 .horario-legend > span { display:inline-flex; align-items:center; gap:.35rem; }
 .horario-legend .horario-cell { width:1.5rem; height:1.5rem; font-size:.8125rem; cursor:default; }
 .horario-all { white-space:nowrap; }
+
+/* IT */
+.it-toast { position:fixed; left:50%; bottom:1.2rem; transform:translateX(-50%); z-index:2000; max-width:92vw; box-shadow:0 4px 16px rgba(0,0,0,.15); background:var(--gst-white); }
+.it-row { cursor:pointer; } .it-search { max-width:18rem; }
+.it-big { border:1px solid var(--gst-line); background:var(--gst-white); border-radius:6px; padding:0; cursor:pointer; } .it-big:hover, .it-big:focus-visible { border-color:var(--gst-ink); }
+.it-ico { font-size:1.8rem; } .it-ok { font-size:3rem; color:var(--tblr-success); }
+.it-nav { gap:.25rem; } .it-nav .nav-link { border:1px solid transparent; } .it-nav .nav-link.active { background:var(--gst-ink); color:var(--gst-white); }
+.it-acta { max-width:44rem; margin:0 auto; padding:2rem; font-size:1rem; } .it-acta h1 { font-size:1.6rem; } .it-acta th { width:9rem; text-align:left; }
+.it-firmas { display:flex; gap:3rem; margin-top:4rem; } .it-firmas div { flex:1; border-top:1px solid #000; padding-top:.4rem; }
+@media print { body.it-printing #view, body.it-printing #modal-root, body.it-printing footer { display:none !important; } body.it-printing #acta { display:block !important; } }

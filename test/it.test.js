@@ -1,0 +1,37 @@
+// IT: importación de las planillas anteriores, filas de la base y comprobantes.
+const test = require('node:test'), assert = require('node:assert');
+const D = require('../assets/it-datos.js');
+
+test('filas: ida y vuelta, y las fórmulas quedan como texto', () => {
+  const o = { ID: 'e1', Nombre: '=HYPERLINK("x")', Estado: 'Guardado', Notas: '+598' };
+  const row = D.toRow('Equipos', o); assert.equal(row.length, 20); assert.equal(row[2][0], "'");
+  const back = D.fromRows('Equipos', [D.keys('Equipos'), row, ['', 'sin id']]); assert.equal(back.length, 1); assert.equal(back[0].Nombre, o.Nombre); assert.equal(back[0]._n, 2); assert.equal(back[0].Notas, '+598');
+  assert.equal(D.range('Equipos', 7), 'Equipos!A7:T7'); assert.equal(D.range('Cuentas'), 'Cuentas!A1:F');
+});
+test('importa las planillas anteriores sin pedir contraseñas', () => {
+  assert.deepEqual(D.SOURCES.servidor, ['Usuarios!A1:C400']); assert.ok(D.SOURCES.impresoras.every((r) => /!A1:B400$|!E1:E400$/.test(r)));
+  const r = D.importAll({
+    distribucion: [[['Grado', 'Esp', 'Ing', 'Salón', 'Cargador', 'Estado', 'Historial', 'HDMI', 'edificio'], ['1ºA', 'Ana', 'Bea', 6, 'SI', 'Guardada', '', '', 'casona '], ['', '', '', '', '', '']],
+      [['Ubicación', 'Grupo', 'Salón', 'Estado', 'Cargador', 'Historial', 'HDMI'], ['Piso de arriba', '2°1', 26, 'En el salón', 'En el salón'], ['', '1°2', 24, 'En Reparación', '']],
+      [['Nombre', 'IP'], ['Impresora Toshiba - Biblioteca', '192.168.1.22', '', '', '', 'SERIE1'], ['PC X', '192.168.1.30', '', '', '', '', '123 456', 'AA:BB', 'RRHH']]],
+    gestion: [[['ComputerName'], ['Recepción', 'Windows 11', '', '', '', '', 'i5', '', '', '', '7,8', 'ACME', 'H510', '', '', '', '', '446', '', 'F4:B5', '192.168.1.55', 'Ethernet']]],
+    accessPoints: [[['Nombre'], ['Sec_PB_AP2', 'AP15', 'Secundaria', 'Planta baja', 'e8:26', 'Misma red', 'CNM1', 'R2X', '3.3']]],
+    aires: [[['Salón'], ['20', 'Bandejas', 'PANABOX', 'OK', 'TRUE', 'Karina', 'K-1028E', '180', '', '108'], ['17', 'Entrepiso', 'GREE', 'ROTO', 'TRUE', '']], [['Salón'], ['7', 'Casona', 'Everest', '1', 'Primaria', 'PANABOX']], [['Salón'], ['20', 'Bandejas', '', 'ROTO', 'TRUE'], ['99', 'Otro', 'LG', 'OK']]],
+    impresoras: [[['Usuario', 'Nombre de usuario'], ['Ana Sosa', 'asosa'], ['Luis', 'lpaz']], [['emails'], ['ana@prueba.example'], ['no es mail']]],
+    servidor: [[['Nombre', 'Apellido', 'Usuario'], ['Ana', 'Sosa', 'asosa']]],
+  }, '2026-12-15 10:00');
+  assert.equal(r.Equipos.length, 4); assert.equal(r.Equipos[0].Estado, 'Guardado'); assert.equal(r.Equipos[0].Responsable, 'Ana / Bea'); assert.equal(r.Equipos[0]['Ubicación'], 'casona');
+  assert.equal(r.Equipos[2]['Ubicación'], 'Piso de arriba'); assert.equal(r.Equipos[2].Estado, 'En reparación'); assert.equal(r.Equipos[3].Tipo, 'Computadora de gestión'); assert.equal(r.Equipos[3].IP, '192.168.1.55');
+  assert.equal(r.Red.length, 3); assert.equal(r.Red[0].Tipo, 'Impresora'); assert.equal(r.Red[1].AnyDesk, '123 456'); assert.equal(r.Red[2].Tipo, 'Access point');
+  assert.equal(r.Salones.length, 4); const s20 = r.Salones.find((x) => x['Salón'] === '20'); assert.equal(s20['Aire estado'], 'OK'); assert.equal(s20['Televisor estado'], 'Roto'); assert.match(s20['Códigos'], /Brilliant 180 · Panabox 108/);
+  assert.equal(r.Cuentas.length, 3); assert.equal(r.Cuentas[0].Correo, 'ana@prueba.example'); assert.equal(r.Cuentas[1].Correo, '');
+  assert.equal(new Set([...r.Equipos, ...r.Red, ...r.Salones, ...r.Cuentas].map((x) => x.ID)).size, 14);
+});
+test('comprobantes y mensaje para Gmail', () => {
+  const m = { ID: 'mabc1x9k2', Fecha: '2026-12-15 10:05', Tipo: 'Entrega', Equipo: 'Ceibal 7°1', Persona: 'Ana Sosa', Accesorios: 'Cargador', 'Estado del equipo': 'Bueno', Observaciones: '', 'Registró': 'it@prueba.example' };
+  const r = D.receipt(m, 'HCA'); assert.equal(D.receiptNo(m), 'E-20261215-X9K2'); assert.match(r.subject, /Comprobante de entrega E-20261215-X9K2 · Ceibal 7°1/); assert.match(r.text, /Hola Ana Sosa:/); assert.match(r.text, /propiedad de la institución/); assert.doesNotMatch(r.text, /Observaciones/);
+  const d = D.receipt(Object.assign({}, m, { Tipo: 'Devolución', Observaciones: 'Falta el cargador' }), 'HCA'); assert.match(d.subject, /devolución D-/); assert.match(d.text, /deja de estar a tu cargo/); assert.match(d.text, /Falta el cargador/);
+  const raw = Buffer.from(D.mime('ana@prueba.example', r.subject, r.text).replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString('utf8');
+  assert.match(raw, /^To: ana@prueba\.example\r\nSubject: =\?UTF-8\?B\?/); const body = Buffer.from(raw.split('\r\n\r\n')[1].replace(/\r\n/g, ''), 'base64').toString('utf8'); assert.equal(body, r.text);
+  assert.throws(() => D.mime('ana@prueba.example\r\nBcc: otro@x.example', 'a', 'b')); assert.throws(() => D.mime('a b@c.d', 'a', 'b'));
+});

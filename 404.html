@@ -18,9 +18,10 @@
   var slug = (parts[0] || '').toLowerCase(), m = document.getElementById('m');
   function miss() { m.innerHTML = '<h1>No encontramos esa página</h1><p>Revisá la dirección o volvé al <a href="' + base + '">inicio de Gestionado</a>.</p>'; }
   var sys = { inventario: 'inv', laboratorio: 'lab' }[(parts[1] || '').toLowerCase()];
-  if (parts.length > 2 || (parts.length === 2 && !sys) || !/^[a-z0-9-]{1,40}$/.test(slug)) return miss();
+  var it = parts.length === 2 && parts[1].toLowerCase() === 'it';
+  if (parts.length > 2 || (parts.length === 2 && !sys && !it) || !/^[a-z0-9-]{1,40}$/.test(slug)) return miss();
   fetch(base + 'instituciones.json', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (list) {
-    if (Object.prototype.hasOwnProperty.call(list, slug)) location.replace(base + 'e/?k=' + slug + (sys ? '&s=' + sys : '')); else miss();
+    if (Object.prototype.hasOwnProperty.call(list, slug)) location.replace(it && list[slug].it ? base + 'e/it/?k=' + slug : base + 'e/?k=' + slug + (sys ? '&s=' + sys : '')); else miss();
   }).catch(miss);
 })();
 </script>
