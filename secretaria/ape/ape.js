@@ -54,18 +54,23 @@
       ${S.blocks.map((b, i) => `<div class="fila"><b>${i + 1}.</b><input type="time" value="${esc(b.start)}" data-block="${i}" data-k="start" aria-label="Empieza"> a <input type="time" value="${esc(b.end)}" data-block="${i}" data-k="end" aria-label="Termina">${S.blocks.length > 1 ? `<button class="btn chico rojo" data-act="block-del" data-v="${i}">Quitar</button>` : ''}</div>`).join('')}
       <button class="btn" data-act="block-add">Agregar horario</button></div>
     <div class="caja"><h2>Límites</h2>
-      <div class="fila"><label>Máximo de instancias por estudiante en un día<input type="number" min="0" max="12" value="${S.maxDay}" data-num="maxDay"></label>
+      <div class="fila"><label>Máximo de APE distintos por estudiante en un día<input type="number" min="0" max="12" value="${S.maxDay}" data-num="maxDay"></label>
         <label>Máximo de APE a la misma hora<input type="number" min="0" max="99" value="${S.maxSame}" data-num="maxSame"></label></div>
       <p class="ayuda">0 = sin límite. El segundo sirve cuando hay pocos salones.</p></div>`;
   }
 
   function vDocentes() {
     const wd = S.weekdays.slice().sort(), used = (t) => S.apes.filter((a) => a.teacher === t.id).length;
-    return `<div class="caja"><h2>Docentes y cuándo pueden</h2><p class="ayuda">Cargalos antes de armar. Tocá un casillero para marcar que <b>no puede</b> en ese horario; se respeta siempre.</p>
+    return `<div class="caja"><h2>Docentes y cuándo pueden</h2><p class="ayuda">Cargalos antes de armar. Tocá un casillero para cambiar si <b>puede</b> (✓) o <b>no puede</b> (✕) en ese horario; se respeta siempre.</p>
+      <p class="ayuda"><b>Si cada docente viene solo en el horario que tuvo en el año:</b> abrí al docente, tocá «Solo las horas que marque» y después marcá sus horas. No se le pone nada en otro día.</p>
       <div class="fila"><input type="text" id="tname" placeholder="Apellido, Nombre" maxlength="120"><button class="btn" data-act="teacher-add">Agregar docente</button></div>
       <details><summary class="ayuda">Pegar varios de una vez</summary><textarea id="tmany" placeholder="Un docente por renglón"></textarea><button class="btn" data-act="teacher-many">Agregar todos</button></details></div>
-    <div class="caja">${S.teachers.slice().sort(byName).map((t) => { const no = Object.keys(t.off).length + t.offDates.length; return `<details class="doc" ${ui.open === t.id ? 'open' : ''} data-open="${t.id}"><summary><b>${esc(t.name)}</b><span class="ayuda">${used(t)} APE · ${no ? no + ' restricciones' : 'puede siempre'}</span></summary>
+    <div class="caja">${S.teachers.slice().sort(byName).map((t) => { const no = Object.keys(t.off).length + t.offDates.length, L = M.teacherLoad(S, t.id), need = L.need.m + L.need.t + L.need.x, split = (o) => [o.m ? o.m + ' de mañana' : '', o.t ? o.t + ' de tarde' : '', o.x ? o.x + ' en cualquier turno' : ''].filter(Boolean).join(', ');
+        const carga = `Por semana tiene <b>${L.have.m + L.have.t}</b> horarios${L.have.m + L.have.t ? ' (' + split(L.have) + ')' : ''}` + (need ? ` y sus APE piden <b>${need}</b> horas (${split(L.need)}).` + (L.ok ? (need === L.have.m + L.have.t ? ' Justo: usa todas sus horas.' : '') : ' <b>No alcanza:</b> marcá más horarios o bajá las horas.') : '.');
+        return `<details class="doc" ${ui.open === t.id ? 'open' : ''} data-open="${t.id}"><summary><b>${esc(t.name)}</b><span class="ayuda">${used(t)} APE · ${no ? (L.have.m + L.have.t) + ' horarios por semana' : 'puede siempre'}${L.ok ? '' : ' · <b class="falta">no le alcanzan las horas</b>'}</span></summary>
         <div class="fila"><label>Nombre<input type="text" value="${esc(t.name)}" data-teacher="${t.id}" maxlength="120"></label><button class="btn chico rojo" data-act="teacher-del" data-v="${t.id}">Quitar docente</button></div>
+        <div class="fila"><button class="btn chico" data-act="off-all" data-v="${t.id}">Solo las horas que marque</button><button class="btn chico" data-act="off-none" data-v="${t.id}">Puede siempre</button></div>
+        <p class="ayuda ${L.ok ? '' : 'falta'}">${carga}</p>
         <table class="disp"><thead><tr><th></th>${wd.map((w) => `<th>${SHORT[w]}</th>`).join('')}</tr></thead><tbody>${S.blocks.map((b, i) => `<tr><th>${esc(b.start || i + 1)}</th>${wd.map((w) => { const off = t.off[w + '-' + i]; return `<td><button class="${off ? 'no' : ''}" data-act="off" data-t="${t.id}" data-v="${w}-${i}" aria-label="${DAYS[w]} ${esc(hours(b))}: ${off ? 'no puede' : 'puede'}">${off ? '✕' : '✓'}</button></td>`; }).join('')}</tr>`).join('')}</tbody></table>
         <div class="fila"><span class="ayuda">Días enteros que no puede:</span><input type="date" id="od-${t.id}" min="${S.from}" max="${S.to}"><button class="btn chico" data-act="offdate-add" data-v="${t.id}">Agregar</button></div>
         <div>${t.offDates.map((d) => `<span class="chip">${esc(long(d))}<button data-act="offdate-del" data-t="${t.id}" data-v="${d}" aria-label="Quitar">×</button></span>`).join('')}</div></details>`; }).join('') || '<p class="ayuda">Todavía no hay docentes.</p>'}</div>`;
@@ -73,11 +78,13 @@
 
   function vApes() {
     const r = M.roster(S), teachers = S.teachers.slice().sort(byName);
-    return `<div class="caja"><h2>Los APE</h2><p class="ayuda">Cada renglón es un grupo de acompañamiento: una materia, un nivel y un docente. «Encuentros» son las veces que se juntan; el «desafío» es la instancia final, que siempre queda después de los encuentros.</p>
-      <div class="ancho"><table><thead><tr><th>Materia</th><th>Nivel</th><th>Docente</th><th>Encuentros</th><th>Desafío</th><th>Estudiantes</th><th></th></tr></thead><tbody>
+    return `<div class="caja"><h2>Los APE</h2><p class="ayuda">Cada renglón es un grupo de acompañamiento: una materia, un nivel y un docente. El «desafío» es la instancia final, que siempre queda después de todo lo demás.</p>
+      <p class="ayuda"><b>¿Cuánto?</b> «en total» = tantos encuentros en todo el período, en días distintos. «por semana» = el docente cumple esa cantidad de horas cada semana, con todos sus estudiantes de ese nivel (pueden ser varias el mismo día). <b>Turno:</b> si esas horas tienen que ser de mañana o de tarde.</p>
+      <div class="ancho"><table><thead><tr><th>Materia</th><th>Nivel</th><th>Docente</th><th>Cuánto</th><th>Turno</th><th>Desafío</th><th>Estudiantes</th><th></th></tr></thead><tbody>
       ${S.apes.map((a) => `<tr><td><input type="text" value="${esc(a.subject)}" data-ape="${a.id}" data-k="subject" maxlength="120"></td><td><input type="text" value="${esc(a.level)}" data-ape="${a.id}" data-k="level" maxlength="40" style="min-width:4rem"></td>
         <td><select data-ape="${a.id}" data-k="teacher"><option value="">Sin docente</option>${teachers.map((t) => `<option value="${t.id}" ${a.teacher === t.id ? 'selected' : ''}>${esc(t.name)}</option>`).join('')}</select></td>
-        <td><input type="number" min="0" max="10" value="${a.meetings}" data-ape="${a.id}" data-k="meetings"></td><td><input type="checkbox" ${a.challenge ? 'checked' : ''} data-ape="${a.id}" data-k="challenge" aria-label="Tiene desafío"></td>
+        <td><input type="number" min="0" max="10" value="${a.meetings}" data-ape="${a.id}" data-k="meetings" aria-label="Cantidad"> <select data-ape="${a.id}" data-k="weekly" aria-label="Cómo se cuenta"><option value="">en total</option><option value="1" ${a.weekly ? 'selected' : ''}>por semana</option></select></td>
+        <td><select data-ape="${a.id}" data-k="shift" aria-label="Turno"><option value="">Cualquiera</option><option value="m" ${a.shift === 'm' ? 'selected' : ''}>Mañana</option><option value="t" ${a.shift === 't' ? 'selected' : ''}>Tarde</option></select></td><td><input type="checkbox" ${a.challenge ? 'checked' : ''} data-ape="${a.id}" data-k="challenge" aria-label="Tiene desafío"></td>
         <td>${r.get(a.id).length}</td><td><button class="btn chico rojo" data-act="ape-del" data-v="${a.id}">Quitar</button></td></tr>`).join('')}</tbody></table></div>
       <div class="fila"><button class="btn" data-act="ape-add">Agregar APE</button><span class="ayuda">También se crean solos al pegar la lista en «Estudiantes».</span></div></div>`;
   }
@@ -112,7 +119,7 @@
         <button class="btn" data-act="clear">Vaciar (deja lo fijado)</button><span class="hueco"></span>
         <label class="lado">Resaltar <select id="view"><option value="">todo</option><optgroup label="Docentes">${S.teachers.slice().sort(byName).map((t) => `<option value="t:${t.id}" ${ui.view === 't:' + t.id ? 'selected' : ''}>${esc(t.name)}</option>`).join('')}</optgroup><optgroup label="Estudiantes">${S.students.slice().sort(byName).map((x) => `<option value="s:${x.id}" ${ui.view === 's:' + x.id ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</optgroup></select></label></div>
       <p class="ayuda">Tocá una ficha y después el casillero donde la querés: en verde, dónde entra sin coincidencias. Lo que fijes con 📌 no se mueve al volver a armar.</p></div>
-    ${!evs.length ? '<div class="aviso">Todavía no hay nada para ubicar: cargá los APE y los estudiantes.</div>' : loose.length || problems ? `<div class="aviso"><b>${[loose.length ? loose.length + ' sin ubicar' : '', problems ? problems + ' con coincidencias' : ''].filter(Boolean).join(' y ')}.</b>${problems ? `<ul>${Object.keys(bad).slice(0, 8).map((k) => { const ev = evs.find((e) => e.key === k); return `<li>${esc(M.title(at.get(ev.ape)))} (${esc(M.label(S, ev))}): ${esc(bad[k].join(' '))}</li>`; }).join('')}</ul>` : ''}</div>` : '<div class="aviso bien"><b>Todo ubicado y sin coincidencias.</b> Ningún estudiante ni docente tiene dos cosas a la misma hora.</div>'}
+    ${!evs.length ? '<div class="aviso">Todavía no hay nada para ubicar: cargá los APE y los estudiantes.</div>' : loose.length || problems ? `<div class="aviso"><b>${[loose.length ? loose.length + ' sin ubicar' : '', problems ? problems + ' con coincidencias' : ''].filter(Boolean).join(' y ')}.</b>${loose.length ? `<ul>${loose.slice(0, 6).map((ev) => { const w = M.why(S, ev.key); return `<li>${esc(M.title(at.get(ev.ape)))} (${esc(M.label(S, ev))}) no entra: ${w && w.reasons.length ? 'lo más cerca es ' + esc(long(w.date) + ' ' + hours(S.blocks[w.block])) + ', pero ' + esc(w.reasons.join(' ').replace(/^[A-Z](?=[a-z]+ )/, (c) => c.toLowerCase())) : 'probá ponerla a mano.'}</li>`; }).join('')}${loose.length > 6 ? `<li>…y ${loose.length - 6} más.</li>` : ''}</ul>` : ''}${problems ? `<ul>${Object.keys(bad).slice(0, 8).map((k) => { const ev = evs.find((e) => e.key === k); return `<li>${esc(M.title(at.get(ev.ape)))} (${esc(M.label(S, ev))}): ${esc(bad[k].join(' '))}</li>`; }).join('')}</ul>` : ''}</div>` : '<div class="aviso bien"><b>Todo ubicado y sin coincidencias.</b> Ningún estudiante ni docente tiene dos cosas a la misma hora.</div>'}
     ${noTeacher || empty ? `<p class="ayuda">${[noTeacher ? noTeacher + ' APE sin docente' : '', empty ? empty + ' APE sin estudiantes' : ''].filter(Boolean).join(' · ')}.</p>` : ''}
     ${sel ? `<div class="elegida noimp"><b>${esc(M.title(at.get(sel.ape)))} · ${esc(M.label(S, sel))}</b><span>${S.place[sel.key] ? esc(long(S.place[sel.key].date) + ', ' + hours(S.blocks[S.place[sel.key].block])) : 'sin ubicar'}</span><span class="hueco"></span>
       ${S.place[sel.key] ? `<button class="btn chico" data-act="fix">${S.place[sel.key].fixed ? 'Soltar' : '📌 Fijar acá'}</button><button class="btn chico" data-act="unplace">Sacar del calendario</button>` : ''}<button class="btn chico" data-act="unpick">Listo</button></div>` : ''}
@@ -147,10 +154,12 @@
     'teacher-add': () => { if (!addTeacher(val('tname'))) say('Escribí un nombre que no esté ya en la lista.'); },
     'teacher-many': () => { const n = val('tmany').split(/\r?\n/).filter(addTeacher).length; say(n + ' docentes agregados.'); },
     'teacher-del': (v) => { const t = S.teachers.find((x) => x.id === v); if (!t || !confirm('¿Quitar a ' + t.name + '? Sus APE quedan sin docente.')) return; S.teachers = S.teachers.filter((x) => x.id !== v); for (const a of S.apes) if (a.teacher === v) a.teacher = ''; },
+    'off-all': (v) => { const t = S.teachers.find((x) => x.id === v); if (!t) return; t.off = {}; for (const w of S.weekdays) S.blocks.forEach((b, i) => { t.off[w + '-' + i] = true; }); ui.open = v; },
+    'off-none': (v) => { const t = S.teachers.find((x) => x.id === v); if (t) t.off = {}; ui.open = v; },
     off: (v, el) => { const t = S.teachers.find((x) => x.id === el.dataset.t); if (!t) return; if (t.off[v]) delete t.off[v]; else t.off[v] = true; ui.open = t.id; },
     'offdate-add': (v) => { const t = S.teachers.find((x) => x.id === v), d = val('od-' + v); if (t && M.parse(d) && !t.offDates.includes(d)) t.offDates = [...t.offDates, d].sort(); ui.open = v; },
     'offdate-del': (v, el) => { const t = S.teachers.find((x) => x.id === el.dataset.t); if (t) t.offDates = t.offDates.filter((x) => x !== v); ui.open = el.dataset.t; },
-    'ape-add': () => { S.apes.push({ id: M.uid('a'), subject: '', level: '', teacher: '', meetings: 2, challenge: true }); },
+    'ape-add': () => { S.apes.push({ id: M.uid('a'), subject: '', level: '', teacher: '', meetings: 2, weekly: false, shift: '', challenge: true }); },
     'ape-del': (v) => { const a = S.apes.find((x) => x.id === v); if (!a || !confirm('¿Quitar ' + M.title(a) + '?')) return; S.apes = S.apes.filter((x) => x.id !== v); for (const x of S.students) x.apes = x.apes.filter((id) => id !== v); },
     paste: () => { ui.by = val('by') || 'grado'; const r = M.importList(S, val('paste'), ui.by); say(r.notes.join(' ')); },
     'student-add': () => { const name = val('sname'); if (!name) return say('Escribí el nombre.'); S.students.push({ id: M.uid('e'), name: name.slice(0, 120), group: val('sgroup').slice(0, 40), apes: [] }); },
@@ -159,7 +168,7 @@
     generate: () => {
       if (!M.dates(S).length) return say('Primero elegí las fechas.'); if (!M.events(S).length) return say('Primero cargá los APE.');
       const r = M.generate(S, { ms: 2000 }); S.place = r.place; ui.sel = null;
-      say(r.missing.length ? 'Quedaron ' + r.missing.length + ' sin ubicar: faltan días u horarios, o algún docente tiene muy poca disponibilidad.' : 'Calendario armado: ' + Object.keys(r.place).length + ' instancias, sin coincidencias.');
+      say(r.missing.length ? 'Quedaron ' + r.missing.length + ' sin ubicar. Arriba del calendario dice qué choca en cada una.' : 'Calendario armado: ' + Object.keys(r.place).length + ' instancias, sin coincidencias.');
     },
     clear: () => { if (!confirm('¿Vaciar el calendario? Lo fijado con 📌 se queda.')) return; for (const k of Object.keys(S.place)) if (!S.place[k].fixed) delete S.place[k]; ui.sel = null; },
     pick: (v) => { ui.sel = ui.sel === v ? null : v; },
@@ -178,11 +187,16 @@
     reset: () => { if (!confirm('¿Borrar todo y empezar de cero? Guardá un archivo antes si lo querés conservar.')) return; S = fresh(); ui.sel = null; ui.tab = 'fechas'; },
   };
   function file(name, text, type) { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type })); const dot = name.lastIndexOf('.'); a.download = (name.slice(0, dot).normalize('NFD').replace(/[^\w -]/g, '').trim().replace(/\s+/g, '-').toLowerCase() || 'ape') + name.slice(dot); document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 2000); }
+  /** Una semana, docentes que vienen solo en sus horas del año y un estudiante con tres APE. */
   function example() {
-    const s = fresh(), names = ['Acosta, Bruno', 'Benítez, Camila', 'Cabrera, Diego', 'Duarte, Emilia', 'Ferrari, Facundo', 'Giménez, Julieta', 'Hernández, Lautaro', 'Ibarra, Martina', 'Juárez, Nahuel', 'Lema, Olivia', 'Méndez, Pedro', 'Núñez, Renata', 'Olivera, Santino', 'Pírez, Tamara', 'Quintana, Valentín', 'Rosas, Zoe'];
-    const subj = ['Matemática', 'Idioma Español', 'Inglés', 'Historia', 'Biología', 'Cs. Físico Química'], groups = ['7°1', '7°2', '8°1', '9°1'];
-    const rows = ['Estudiante\tGrupo\tMateria\tDocente']; names.forEach((n, i) => { const k = 1 + (i % 3); for (let j = 0; j < k; j++) rows.push([n, groups[i % 4], subj[(i + j * 2) % 6], 'Docente de ' + subj[(i + j * 2) % 6]].join('\t')); });
-    M.importList(s, rows.join('\n'), 'grado'); s.name = 'Ejemplo · ' + s.name; s.teachers[0].off = { '1-0': true, '1-1': true }; return s;
+    const s = fresh(), d = M.parse(s.from); while (d.getDay() !== 1) d.setDate(d.getDate() + 1); s.from = M.iso(d); d.setDate(d.getDate() + 4); s.to = M.iso(d);
+    s.name = 'Ejemplo · ' + s.name; s.maxDay = 0;
+    const T = (name, on) => { const t = { id: M.uid('d'), name, off: {}, offDates: [] }; for (const w of s.weekdays) s.blocks.forEach((b, i) => { if (!on.includes(w + '-' + i)) t.off[w + '-' + i] = true; }); s.teachers.push(t); return t.id; };
+    const A = (subject, level, teacher, meetings, shift) => { const a = { id: M.uid('a'), subject, level, teacher, meetings, weekly: true, shift, challenge: false }; s.apes.push(a); return a.id; };
+    const bio = T('Suárez, Ana', ['1-0', '1-1', '3-0', '2-3', '2-4', '4-3']), ing = T('Pereira, Luis', ['1-1', '1-2', '3-1', '3-2', '4-0']), fis = T('Moreira, Carla', ['1-2', '3-1', '5-0']);
+    const b5 = A('Biología', '5°', bio, 3, 'm'), b2 = A('Biología', '2°', bio, 3, 't'), i5 = A('Inglés', '5°', ing, 3, ''), f5 = A('Física', '5°', fis, 2, '');
+    [['Rodríguez, Joaquín', '5°1', [b5, i5, f5]], ['Acosta, Bruno', '5°1', [b5]], ['Benítez, Camila', '5°2', [b5, i5]], ['Duarte, Emilia', '5°2', [i5, f5]], ['Ferrari, Facundo', '2°1', [b2]], ['Giménez, Julieta', '2°1', [b2]]].forEach(([name, group, apes]) => s.students.push({ id: M.uid('e'), name, group, apes }));
+    return s;
   }
 
   document.addEventListener('click', (e) => {
@@ -203,7 +217,7 @@
     else if (d.num) S[d.num] = Math.max(0, Math.min(Number(el.max) || 99, Math.round(Number(el.value)) || 0));
     else if (d.block) S.blocks[Number(d.block)][d.k] = el.value;
     else if (d.teacher) { const t = S.teachers.find((x) => x.id === d.teacher); if (t && el.value.trim()) t.name = el.value.trim().slice(0, 120); ui.open = d.teacher; }
-    else if (d.ape) { const a = S.apes.find((x) => x.id === d.ape); if (!a) return; if (d.k === 'challenge') a.challenge = el.checked; else if (d.k === 'meetings') a.meetings = Math.max(0, Math.min(10, Math.round(Number(el.value)) || 0)); else a[d.k] = el.value.trim().slice(0, 120); }
+    else if (d.ape) { const a = S.apes.find((x) => x.id === d.ape); if (!a) return; if (d.k === 'challenge') a.challenge = el.checked; else if (d.k === 'weekly') { a.weekly = !!el.value; if (a.weekly) a.challenge = false; } else if (d.k === 'shift') a.shift = el.value === 'm' || el.value === 't' ? el.value : ''; else if (d.k === 'meetings') a.meetings = Math.max(0, Math.min(10, Math.round(Number(el.value)) || 0)); else a[d.k] = el.value.trim().slice(0, 120); }
     else if (d.link) { const x = S.students.find((s) => s.id === d.link); if (x && el.value && !x.apes.includes(el.value)) x.apes.push(el.value); }
     else return;
     save(); render();

@@ -66,3 +66,5 @@ details.doc summary b { flex:1; }
   .barra, .tabs, .cabeza, .noimp, #toast { display:none !important; } html { background:#fff; font-size:12px; } main { max-width:none; padding:0; }
   .caja { border:0; padding:0; } .fichas { display:block; columns:2; column-gap:.6rem; } .tarjeta { margin-bottom:.6rem; } .ficha { print-color-adjust:exact; -webkit-print-color-adjust:exact; }
 }
+
+.falta{color:#b3261e}

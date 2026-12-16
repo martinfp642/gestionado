@@ -6,6 +6,10 @@
   const parse = (s) => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s || ''); return m ? new Date(+m[1], +m[2] - 1, +m[3], 12) : null; };
   const weekday = (s) => { const d = parse(s); return d ? d.getDay() : -1; };
   const norm = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+  const monday = (s) => { const d = parse(s); if (!d) return ''; d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return iso(d); };
+  /** Mañana ('m') o tarde ('t') según a qué hora empieza el horario. */
+  const shiftOf = (b) => (b && b.start ? (b.start.padStart(5, '0') < '13:00' ? 'm' : 't') : '');
+  const SHIFT = { m: 'mañana', t: 'tarde' };
   let seq = 0; const uid = (p) => p + Date.now().toString(36) + (seq++).toString(36) + Math.floor(Math.random() * 1296).toString(36);
 
   function empty() {
@@ -25,7 +29,7 @@
     s.maxSame = Math.max(0, Math.min(99, Math.round(Number(r.maxSame)) || 0));
     s.teachers = (Array.isArray(r.teachers) ? r.teachers : []).filter((t) => t && t.id).map((t) => ({ id: str(t.id, 40), name: str(t.name), off: Object.fromEntries(Object.keys(t.off || {}).filter((k) => /^\d-\d+$/.test(k) && t.off[k]).map((k) => [k, true])), offDates: (Array.isArray(t.offDates) ? t.offDates : []).filter(parse) }));
     const tids = new Set(s.teachers.map((t) => t.id));
-    s.apes = (Array.isArray(r.apes) ? r.apes : []).filter((a) => a && a.id).map((a) => ({ id: str(a.id, 40), subject: str(a.subject), level: str(a.level, 40), teacher: tids.has(a.teacher) ? a.teacher : '', meetings: Math.max(0, Math.min(10, Math.round(Number(a.meetings)) || 0)), challenge: !!a.challenge }));
+    s.apes = (Array.isArray(r.apes) ? r.apes : []).filter((a) => a && a.id).map((a) => ({ id: str(a.id, 40), subject: str(a.subject), level: str(a.level, 40), teacher: tids.has(a.teacher) ? a.teacher : '', meetings: Math.max(0, Math.min(10, Math.round(Number(a.meetings)) || 0)), weekly: !!a.weekly, shift: a.shift === 'm' || a.shift === 't' ? a.shift : '', challenge: !!a.challenge }));
     const aids = new Set(s.apes.map((a) => a.id));
     s.students = (Array.isArray(r.students) ? r.students : []).filter((x) => x && x.id).map((x) => ({ id: str(x.id, 40), name: str(x.name), group: str(x.group, 40), apes: [...new Set((Array.isArray(x.apes) ? x.apes : []).filter((a) => aids.has(a)))] }));
     const keys = new Set(events(s).map((ev) => ev.key));
@@ -39,14 +43,20 @@
     if (a && b) for (let d = new Date(a), n = 0; d <= b && n < 200; d.setDate(d.getDate() + 1), n++) { const k = iso(d); if (s.weekdays.includes(d.getDay()) && !skip.has(k)) out.add(k); }
     return [...out].sort();
   }
-  /** Cada APE son varios encuentros y, si corresponde, un desafío al final. */
+  const weeks = (s) => [...new Set(dates(s).map(monday))];
+  /** Cada APE son varios encuentros en total, o tantas horas por semana (`weekly`); y, si corresponde, un desafío al final. */
   function events(s) {
-    const out = [];
-    for (const a of s.apes) { for (let k = 0; k < a.meetings; k++) out.push({ key: a.id + '#' + k, ape: a.id, k, challenge: false }); if (a.challenge) out.push({ key: a.id + '#' + a.meetings, ape: a.id, k: a.meetings, challenge: true }); }
+    const out = [], wk = weeks(s);
+    for (const a of s.apes) {
+      let k = 0;
+      if (a.weekly) for (const w of wk) for (let h = 0; h < a.meetings; h++, k++) out.push({ key: a.id + '@' + w + '#' + h, ape: a.id, k, h, week: w, challenge: false });
+      else for (; k < a.meetings; k++) out.push({ key: a.id + '#' + k, ape: a.id, k, challenge: false });
+      if (a.challenge) out.push({ key: a.id + '#' + (a.weekly ? 'd' : a.meetings), ape: a.id, k, challenge: true });
+    }
     return out;
   }
-  const label = (s, ev) => { const a = s.apes.find((x) => x.id === ev.ape); return ev.challenge ? 'Desafío' : a && a.meetings > 1 ? 'Encuentro ' + (ev.k + 1) : 'Encuentro'; };
-  const title = (a) => (a ? [a.subject || 'Sin materia', a.level].filter(Boolean).join(' · ') : '');
+  const label = (s, ev) => { const a = s.apes.find((x) => x.id === ev.ape); return ev.challenge ? 'Desafío' : ev.week ? (a && a.meetings > 1 ? 'Hora ' + (ev.h + 1) + ' de ' + a.meetings : 'Hora de la semana') : a && a.meetings > 1 ? 'Encuentro ' + (ev.k + 1) : 'Encuentro'; };
+  const title = (a) => (a ? [a.subject || 'Sin materia', a.level, SHIFT[a.shift]].filter(Boolean).join(' · ') : '');
   const roster = (s) => { const m = new Map(s.apes.map((a) => [a.id, []])); for (const x of s.students) for (const a of x.apes) if (m.has(a)) m.get(a).push(x.id); return m; };
   const teacherFree = (t, date, block) => !t || (!t.off[weekday(date) + '-' + block] && !t.offDates.includes(date));
 
@@ -57,12 +67,15 @@
     if (!ctx.dates.has(date)) out.push('Ese día no está en el calendario.');
     const t = ctx.teacher.get(a.teacher);
     if (t && !teacherFree(t, date, block)) out.push(t.name + ' no puede en ese horario.');
+    if (a.shift && ctx.shift[block] && ctx.shift[block] !== a.shift) out.push('Este APE es de la ' + SHIFT[a.shift] + '.');
+    if (ev.week && monday(date) !== ev.week) { const w = parse(ev.week); out.push('Esta hora es de la semana del ' + w.getDate() + '/' + (w.getMonth() + 1) + '.'); }
     const mine = new Set(ctx.roster.get(a.id)); let same = 0; const perDay = new Map();
     for (const other of ctx.list) {
       if (other.key === key) continue; const p = place[other.key]; if (!p) continue; const b = ctx.ape.get(other.ape);
       if (other.ape === ev.ape) {
-        if (p.date === date) out.push('Ya hay otra instancia de este APE ese día.');
-        else if ((other.k < ev.k) !== (p.date < date)) out.push(ev.challenge ? 'El desafío tiene que ir después de los encuentros.' : 'Quedaría fuera de orden con las otras instancias de este APE.');
+        if (other.week && ev.week) { if (p.date === date && p.block === block) out.push('Este APE ya está en esa hora.'); continue; }
+        if (p.date === date && (p.block === block || !a.weekly)) out.push('Ya hay otra instancia de este APE ese día.');
+        else if ((other.k < ev.k) !== (p.date === date ? p.block < block : p.date < date)) out.push(ev.challenge ? 'El desafío tiene que ir después de los encuentros.' : 'Quedaría fuera de orden con las otras instancias de este APE.');
         continue;
       }
       const shared = ctx.roster.get(b.id).filter((x) => mine.has(x));
@@ -71,15 +84,15 @@
         if (t && b.teacher === a.teacher) out.push(t.name + ' ya tiene ' + title(b) + ' a esa hora.');
         if (shared.length) out.push((shared.length === 1 ? ctx.student.get(shared[0]).name + ' tiene' : shared.length + ' estudiantes tienen') + ' ' + title(b) + ' a esa hora.');
       }
-      if (p.date === date) for (const x of shared) perDay.set(x, (perDay.get(x) || 0) + 1);
+      if (p.date === date) for (const x of shared) { if (!perDay.has(x)) perDay.set(x, new Set()); perDay.get(x).add(b.id); }
     }
-    if (s.maxDay > 0) { const over = [...perDay].filter(([, n]) => n + 1 > s.maxDay); if (over.length) out.push((over.length === 1 ? ctx.student.get(over[0][0]).name + ' pasaría' : over.length + ' estudiantes pasarían') + ' de ' + s.maxDay + ' por día.'); }
+    if (s.maxDay > 0) { const over = [...perDay].filter(([, n]) => n.size + 1 > s.maxDay); if (over.length) out.push((over.length === 1 ? ctx.student.get(over[0][0]).name + ' pasaría' : over.length + ' estudiantes pasarían') + ' de ' + s.maxDay + ' APE por día.'); }
     if (s.maxSame > 0 && same + 1 > s.maxSame) out.push('Ya hay ' + same + ' a esa hora (máximo ' + s.maxSame + ').');
     return [...new Set(out)];
   }
   function context(s) {
     const list = events(s);
-    return { list, ev: new Map(list.map((e) => [e.key, e])), ape: new Map(s.apes.map((a) => [a.id, a])), teacher: new Map(s.teachers.map((t) => [t.id, t])), student: new Map(s.students.map((x) => [x.id, x])), roster: roster(s), dates: new Set(dates(s)) };
+    return { list, ev: new Map(list.map((e) => [e.key, e])), ape: new Map(s.apes.map((a) => [a.id, a])), teacher: new Map(s.teachers.map((t) => [t.id, t])), student: new Map(s.students.map((x) => [x.id, x])), roster: roster(s), dates: new Set(dates(s)), shift: s.blocks.map(shiftOf) };
   }
   /** Revisa el calendario armado: devuelve, por instancia, los problemas que tiene. */
   function check(s) {
@@ -88,46 +101,67 @@
     return out;
   }
 
+  /** Para una instancia sin ubicar: el lugar donde menos cosas chocan y qué es lo que choca. */
+  function why(s, key, ctx) {
+    ctx = ctx || context(s); let best = null;
+    for (const date of [...ctx.dates].sort()) for (let block = 0; block < s.blocks.length; block++) {
+      const r = reasons(s, key, date, block, s.place, ctx), score = r.reduce((n, t) => n + (/no puede|es de la|semana del|ya está en esa hora/.test(t) ? 3 : 1), 0);
+      if (!best || score < best.score) best = { date, block, reasons: r, score };
+    }
+    return best;
+  }
+  /** Carga de un docente por semana: los horarios que tiene libres y las horas que piden sus APE «por semana». */
+  function teacherLoad(s, id) {
+    const t = s.teachers.find((x) => x.id === id), have = { m: 0, t: 0 }, need = { m: 0, t: 0, x: 0 };
+    for (const w of s.weekdays) s.blocks.forEach((b, i) => { if (t && !t.off[w + '-' + i]) have[shiftOf(b) || 'm']++; });
+    for (const a of s.apes) if (a.teacher === id && a.weekly) need[a.shift || 'x'] += a.meetings;
+    return { have, need, ok: need.m <= have.m && need.t <= have.t && need.m + need.t + need.x <= have.m + have.t };
+  }
+
   function rng(seed) { let a = seed >>> 0; return () => { a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
 
   /** Arma el calendario. Respeta lo fijado; prueba muchos órdenes y se queda con el mejor. */
   function generate(s, opt) {
     opt = opt || {}; const rand = rng(opt.seed == null ? Date.now() : opt.seed), until = Date.now() + (opt.ms || 1500), tries = opt.tries || 400;
-    const ctx = context(s), days = dates(s), D = days.length, B = s.blocks.length, dayAt = new Map(days.map((d, i) => [d, i]));
+    const ctx = context(s), days = dates(s), D = days.length, B = s.blocks.length, dayAt = new Map(days.map((d, i) => [d, i])), wk = days.map(monday);
     const fixed = {}; for (const ev of ctx.list) { const p = s.place[ev.key]; if (p && p.fixed && dayAt.has(p.date)) fixed[ev.key] = { date: p.date, block: p.block, fixed: true }; }
     const byApe = new Map(s.apes.map((a) => [a.id, ctx.list.filter((e) => e.ape === a.id)]));
     const todo = s.apes.filter((a) => byApe.get(a.id).length);
     const freeSlots = (a) => { const t = ctx.teacher.get(a.teacher); let n = 0; for (const d of days) for (let b = 0; b < B; b++) if (teacherFree(t, d, b)) n++; return n; };
-    const hard = new Map(todo.map((a) => [a.id, ctx.roster.get(a.id).length * 2 + byApe.get(a.id).length * 3 + (D * B - freeSlots(a)) * 0.5 + s.apes.filter((b) => b.teacher && b.teacher === a.teacher).length * 2]));
+    const perTeacher = new Map(); for (const a of todo) if (a.teacher) perTeacher.set(a.teacher, (perTeacher.get(a.teacher) || 0) + byApe.get(a.id).length);
+    const hard = new Map(todo.map((a) => [a.id, (a.teacher ? Math.max(0, 10 - (freeSlots(a) - perTeacher.get(a.teacher))) * 3 : 0) + ctx.roster.get(a.id).length * 2 + byApe.get(a.id).length * 3 + (D * B - freeSlots(a)) * 0.5 + s.apes.filter((b) => b.teacher && b.teacher === a.teacher).length * 2]));
     let best = null;
     for (let run = 0; run < tries && (run < 3 || Date.now() < until); run++) {
       const place = Object.assign({}, fixed), tBusy = new Map(), sBusy = new Map(), sDay = new Map(), load = new Map();
-      const mark = (a, di, b) => { const k = di + '-' + b; load.set(k, (load.get(k) || 0) + 1); if (a.teacher) tBusy.set(a.teacher + '|' + k, a.id); for (const x of ctx.roster.get(a.id)) { sBusy.set(x + '|' + k, 1); sDay.set(x + '|' + di, (sDay.get(x + '|' + di) || 0) + 1); } };
+      const own = new Set(), mark = (a, di, b) => { const k = di + '-' + b; own.add(a.id + '|' + k); load.set(k, (load.get(k) || 0) + 1); if (a.teacher) tBusy.set(a.teacher + '|' + k, a.id); for (const x of ctx.roster.get(a.id)) { sBusy.set(x + '|' + k, 1); if (!sDay.has(x + '|' + di)) sDay.set(x + '|' + di, new Set()); sDay.get(x + '|' + di).add(a.id); } };
       for (const k of Object.keys(fixed)) mark(ctx.ape.get(ctx.ev.get(k).ape), dayAt.get(fixed[k].date), fixed[k].block);
       const order = todo.slice().sort((x, y) => hard.get(y.id) * (1 + rand() * (run ? 0.6 : 0)) - hard.get(x.id) * (1 + rand() * (run ? 0.6 : 0)));
       let cost = 0, missing = [];
       for (const a of order) {
         const evs = byApe.get(a.id), t = ctx.teacher.get(a.teacher), people = ctx.roster.get(a.id), n = evs.length;
-        const at = evs.map((e) => (place[e.key] ? dayAt.get(place[e.key].date) : null));
+        const at = evs.map((e) => (place[e.key] ? dayAt.get(place[e.key].date) : null)), blk = evs.map((e) => (place[e.key] ? place[e.key].block : 0));
         for (let i = 0; i < n; i++) {
           if (at[i] != null) continue;
-          let lo = -1, hi = D; for (let j = 0; j < i; j++) if (at[j] != null) lo = Math.max(lo, at[j]); for (let j = i + 1; j < n; j++) if (at[j] != null) hi = Math.min(hi, at[j]);
-          const later = evs.slice(i + 1).filter((_, j) => at[i + 1 + j] == null).length, ideal = D <= 1 ? 0 : ((i + 0.5) / n) * (D - 1);
+          // Por semana: cualquier hora de esa semana. Si no: en orden y en días distintos.
+          const hour = !!evs[i].week, free = hour || a.weekly; let lo = -1, hi = D, later = 0, ideal = null, last = -1;
+          if (free) { if (!hour) for (let j = 0; j < n; j++) if (at[j] != null) last = Math.max(last, at[j] * 100 + blk[j]); }
+          else { for (let j = 0; j < i; j++) if (at[j] != null) lo = Math.max(lo, at[j]); for (let j = i + 1; j < n; j++) if (at[j] != null) hi = Math.min(hi, at[j]); later = evs.slice(i + 1).filter((_, j) => at[i + 1 + j] == null).length; ideal = D <= 1 ? 0 : ((i + 0.5) / n) * (D - 1); }
           let pick = null, low = Infinity;
           for (let di = lo + 1; di <= hi - 1 - later; di++) {
-            if (at.includes(di)) continue;
+            if (hour ? wk[di] !== evs[i].week : !free && at.includes(di)) continue;
             for (let b = 0; b < B; b++) {
               const k = di + '-' + b;
+              if (own.has(a.id + '|' + k) || (free && !hour && di * 100 + b <= last) || (a.shift && ctx.shift[b] && ctx.shift[b] !== a.shift)) continue;
               if (!teacherFree(t, days[di], b) || (a.teacher && tBusy.has(a.teacher + '|' + k))) continue;
               if (s.maxSame > 0 && (load.get(k) || 0) >= s.maxSame) continue;
-              let c = Math.abs(di - ideal) * 1.2 + (load.get(k) || 0) * 0.4 + b * 0.15 + rand() * (run ? 1.5 : 0), bad = false;
-              for (const x of people) { if (sBusy.has(x + '|' + k)) { bad = true; break; } const d = sDay.get(x + '|' + di) || 0; if (s.maxDay > 0 && d >= s.maxDay) { bad = true; break; } c += d * 6; }
+              let c = (ideal == null ? 0 : Math.abs(di - ideal) * 1.2) + (load.get(k) || 0) * 0.4 + b * 0.15 + rand() * (run ? 1.5 : 0), bad = false;
+              for (const x of people) { if (sBusy.has(x + '|' + k)) { bad = true; break; } const set = sDay.get(x + '|' + di), d = set ? set.size - (set.has(a.id) ? 1 : 0) : 0; if (s.maxDay > 0 && d >= s.maxDay) { bad = true; break; } c += d * 6; }
               if (bad) continue;
               if (a.teacher && (tBusy.has(a.teacher + '|' + di + '-' + (b - 1)) || tBusy.has(a.teacher + '|' + di + '-' + (b + 1)))) c -= 1.5; // el docente viene una sola vez
               if (c < low) { low = c; pick = [di, b]; }
             }
           }
-          if (pick) { at[i] = pick[0]; place[evs[i].key] = { date: days[pick[0]], block: pick[1], fixed: false }; mark(a, pick[0], pick[1]); cost += low; } else missing.push(evs[i].key);
+          if (pick) { at[i] = pick[0]; blk[i] = pick[1]; place[evs[i].key] = { date: days[pick[0]], block: pick[1], fixed: false }; mark(a, pick[0], pick[1]); cost += low; } else missing.push(evs[i].key);
         }
       }
       if (!best || missing.length < best.missing.length || (missing.length === best.missing.length && cost < best.cost)) best = { place, missing, cost };
@@ -173,5 +207,5 @@
     return { added: made.links, notes };
   }
 
-  return { empty, clean, dates, events, label, title, roster, reasons, check, generate, card, importList, weekday, parse, iso, norm, uid, teacherFree };
+  return { empty, clean, dates, events, label, title, roster, reasons, check, generate, card, importList, weekday, parse, iso, norm, uid, teacherFree, why, teacherLoad, shiftOf, monday };
 });

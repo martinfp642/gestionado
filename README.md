@@ -72,7 +72,9 @@ el «aSc Timetables XML» de aSc Horarios. El código está en [`horarios/`](hor
 **Secretaría → Calendario de APE.** Arma el calendario de los acompañamientos pedagógicos específicos (`/secretaria/ape/`):
 se cargan los días (con los que hay que evitar o agregar), los docentes con su disponibilidad y la lista de estudiantes con
 las materias que les quedaron. Ubica encuentros y desafíos sin que a ningún estudiante ni docente se le superpongan, deja
-moverlos a mano y saca una ficha por persona para imprimir. Es JavaScript sin compilar y los datos quedan solo en el navegador.
+moverlos a mano y saca una ficha por persona para imprimir. Un APE también puede pedirse en «horas por semana»
+(y de mañana o de tarde): el docente cumple su carga por nivel solo en las horas que tuvo en el año, y a quien tiene
+varios APE no se le cruzan. Es JavaScript sin compilar y los datos quedan solo en el navegador.
 
 **IT (modo directo).** Una institución puede sumar a su ficha de `instituciones.json` un bloque `it` con la hoja de
 cálculo que hace de base, la carpeta y las cuentas habilitadas (como huellas SHA-256). En `/<institución>/it` el equipo de IT
