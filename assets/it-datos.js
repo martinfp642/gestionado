@@ -12,7 +12,7 @@
       list: ['Nombre', 'Nivel', 'Salón', 'Estado', 'Responsable'], filters: ['Nivel', 'Estado', 'Tipo'] },
     Movimientos: { title: 'Entregas y devoluciones', one: 'movimiento', icon: 'arrows-exchange', intro: '',
       cols: [{ k: 'ID' }, { k: 'Fecha' }, { k: 'Tipo' }, { k: 'EquipoID' }, { k: 'Equipo' }, { k: 'Persona' }, { k: 'Correo' }, { k: 'Documento' }, { k: 'Accesorios' }, { k: 'Estado del equipo' }, { k: 'Observaciones' }, { k: 'Registró' }, { k: 'Aviso' }, { k: 'Año' }], list: [], filters: [] },
-    Red: { title: 'Red', one: 'dispositivo de red', icon: 'network', intro: 'Access points, impresoras y equipos con IP fija.',
+    Red: { title: 'Red', one: 'dispositivo de red', icon: 'network', intro: 'Access points, impresoras y equipos con IP fija. Abrí una computadora para descargar el archivo que le deja su IP fija.',
       cols: [{ k: 'ID' }, { k: 'Nombre', req: true }, { k: 'Tipo', opt: ['Access point', 'Impresora', 'Computadora', 'Tablet', 'Servidor', 'Otro'] }, { k: 'Modelo' }, { k: 'Sector' }, { k: 'Ubicación' }, { k: 'IP' }, { k: 'MAC' }, { k: 'Serie' }, { k: 'Versión' }, { k: 'AnyDesk' }, { k: 'Notas', long: true }],
       list: ['Nombre', 'Tipo', 'Sector', 'IP', 'MAC'], filters: ['Tipo', 'Sector'] },
     Salones: { title: 'Salones', one: 'salón', icon: 'door', intro: 'Aire acondicionado, televisor y controles de cada salón.',
@@ -121,5 +121,76 @@
     return out.sort((a, b) => a.equipo.localeCompare(b.equipo, 'es', { numeric: true }));
   }
 
-  return { TABLES, ESTADOS, SOURCES, TERMS, keys, range, letter, safe, txt, toRow, fromRows, stamp, nice, uid, norm, MAIL, importAll, yearOf, yearRows, receipt, receiptNo, mime };
+  // ───── IP fija: script para Windows
+  const ipv4 = (v) => { const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(String(v || '').trim()); return m && m.slice(1).every((x) => Number(x) <= 255) ? m.slice(1).map(Number).join('.') : ''; };
+  const mac = (v) => { const h = String(v || '').replace(/[^0-9a-f]/gi, '').toUpperCase(); return h.length === 12 ? h : ''; };
+  /** Solo letras sin tilde, números y signos simples: el script es ASCII y el nombre va entre comillas. */
+  const plain = (v) => String(v || '').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^A-Za-z0-9 ._()-]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60);
+  const NET_DEFAULT = { prefijo: '24', puerta: '', dns1: '', dns2: '8.8.8.8' };
+  /** Completa lo que falte de la red a partir de una IP: puerta de enlace .1 y el mismo DNS. */
+  function network(cfg, ip) {
+    const n = Object.assign({}, NET_DEFAULT, cfg || {}), base = ipv4(ip).split('.').slice(0, 3).join('.');
+    const p = Math.round(Number(n.prefijo)); n.prefijo = String(p >= 8 && p <= 30 ? p : 24);
+    n.puerta = ipv4(n.puerta) || (base ? base + '.1' : ''); n.dns1 = ipv4(n.dns1) || n.puerta; n.dns2 = ipv4(n.dns2);
+    return n;
+  }
+  const BAT_HEAD = ['@echo off', 'setlocal', 'set "GST_SELF=%~f0"', 'net session >nul 2>&1', 'if errorlevel 1 (', '  echo Pidiendo permiso de administrador...', '  powershell -NoProfile -Command "Start-Process -FilePath $env:GST_SELF -Verb RunAs"', '  exit /b', ')',
+    'powershell -NoProfile -ExecutionPolicy Bypass -Command "$s = Get-Content -LiteralPath $env:GST_SELF -Raw; Invoke-Expression $s.Substring($s.LastIndexOf(\'#GST-PS\'))"', 'echo.', 'pause', 'exit /b', ''];
+  const PS_PICK = [
+    '$ErrorActionPreference = "Stop"',
+    'function Elegir-Adaptador($mac) {',
+    '  $todos = @(Get-NetAdapter -Physical | Where-Object { $_.Status -eq "Up" })',
+    '  if ($mac) { $a = $todos | Where-Object { ($_.MacAddress -replace "[-:]", "").ToUpper() -eq $mac } | Select-Object -First 1; if ($a) { return $a } }',
+    '  $conPuerta = @(Get-NetIPConfiguration | Where-Object { $_.IPv4DefaultGateway } | ForEach-Object { $_.InterfaceIndex })',
+    '  $a = $todos | Where-Object { $conPuerta -contains $_.ifIndex } | Select-Object -First 1; if ($a) { return $a }',
+    '  return ($todos | Select-Object -First 1)',
+    '}',
+    'function Volver-Automatico($i) {',
+    '  Set-NetIPInterface -InterfaceIndex $i -AddressFamily IPv4 -Dhcp Enabled',
+    '  Get-NetRoute -InterfaceIndex $i -DestinationPrefix "0.0.0.0/0" -ErrorAction SilentlyContinue | Remove-NetRoute -Confirm:$false -ErrorAction SilentlyContinue',
+    '  Set-DnsClientServerAddress -InterfaceIndex $i -ResetServerAddresses',
+    '  ipconfig /renew | Out-Null',
+    '}'];
+  const bat = (ps) => BAT_HEAD.concat(['#GST-PS'], ps).join('\r\n') + '\r\n';
+  /** Script .bat (con PowerShell adentro) que deja una IP fija en ESTA computadora. Valida todo lo que entra. */
+  function ipScript(dev, cfg) {
+    const ip = ipv4(dev && dev.IP); if (!ip) throw new Error('Ese equipo no tiene una IP valida cargada.');
+    const n = network(cfg, ip); if (!n.puerta) throw new Error('Falta la puerta de enlace.');
+    const name = plain(dev.Nombre) || 'equipo', m = mac(dev.MAC), dns = [n.dns1, n.dns2].filter(Boolean);
+    const ps = PS_PICK.concat([
+      `$nombre = '${name}'`, `$ip = '${ip}'`, `$prefijo = ${n.prefijo}`, `$puerta = '${n.puerta}'`, `$dns = @(${dns.map((d) => `'${d}'`).join(', ')})`, `$mac = '${m}'`,
+      'try {',
+      '  Write-Host ""; Write-Host "Gestionado IT - IP fija para: $nombre" -ForegroundColor Cyan',
+      '  $a = Elegir-Adaptador $mac',
+      '  if (-not $a) { throw "No hay ninguna placa de red conectada. Conecta el cable o el Wi-Fi y volve a correr este archivo." }',
+      '  if ($mac -and (($a.MacAddress -replace "[-:]", "").ToUpper() -ne $mac)) { Write-Host "Atencion: esta computadora no tiene la MAC anotada en la planilla ($mac). Puede que no sea el equipo correcto." -ForegroundColor Yellow }',
+      '  Write-Host ("Placa de red : " + $a.Name + " (" + $a.InterfaceDescription + ")")',
+      '  Write-Host ("IP nueva     : $ip / $prefijo")', '  Write-Host ("Puerta       : $puerta")', '  Write-Host ("DNS          : " + ($dns -join ", "))',
+      '  $ya = @(Get-NetIPAddress -InterfaceIndex $a.ifIndex -AddressFamily IPv4 -ErrorAction SilentlyContinue | ForEach-Object { $_.IPAddress })',
+      '  if (($ya -notcontains $ip) -and (Test-Connection -ComputerName $ip -Count 1 -Quiet -ErrorAction SilentlyContinue)) { Write-Host "Atencion: otra computadora ya responde en $ip. Si seguis, las dos van a tener problemas." -ForegroundColor Yellow }',
+      '  $r = Read-Host "Escribi S y Enter para aplicar (cualquier otra cosa cancela)"',
+      '  if ($r -notmatch "^[sS]") { Write-Host "Cancelado. No se cambio nada."; return }',
+      '  Set-NetIPInterface -InterfaceIndex $a.ifIndex -AddressFamily IPv4 -Dhcp Disabled',
+      '  Get-NetIPAddress -InterfaceIndex $a.ifIndex -AddressFamily IPv4 -ErrorAction SilentlyContinue | Remove-NetIPAddress -Confirm:$false -ErrorAction SilentlyContinue',
+      '  Get-NetRoute -InterfaceIndex $a.ifIndex -DestinationPrefix "0.0.0.0/0" -ErrorAction SilentlyContinue | Remove-NetRoute -Confirm:$false -ErrorAction SilentlyContinue',
+      '  New-NetIPAddress -InterfaceIndex $a.ifIndex -IPAddress $ip -PrefixLength $prefijo -DefaultGateway $puerta | Out-Null',
+      '  Set-DnsClientServerAddress -InterfaceIndex $a.ifIndex -ServerAddresses $dns',
+      '  Start-Sleep -Seconds 4',
+      '  if (Test-Connection -ComputerName $puerta -Count 2 -Quiet -ErrorAction SilentlyContinue) { Write-Host "Listo: la IP quedo fija en $ip y hay conexion." -ForegroundColor Green }',
+      '  else {',
+      '    Write-Host "La IP quedo puesta, pero la puerta de enlace $puerta no responde." -ForegroundColor Yellow',
+      '    $v = Read-Host "Escribi V y Enter para volver a como estaba (automatico), o solo Enter para dejarla"',
+      '    if ($v -match "^[vV]") { Volver-Automatico $a.ifIndex; Write-Host "Se volvio a IP automatica." }',
+      '  }',
+      '} catch { Write-Host ("No se pudo completar: " + $_) -ForegroundColor Red }']);
+    return { name: 'ip-fija-' + (name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'equipo') + '.bat', text: bat(ps), ip, net: n, mac: m };
+  }
+  /** Script para deshacer: vuelve la placa a IP automatica (DHCP). */
+  function dhcpScript() {
+    return { name: 'ip-automatica.bat', text: bat(PS_PICK.concat(['try {', '  $a = Elegir-Adaptador ""', '  if (-not $a) { throw "No hay ninguna placa de red conectada." }', '  Write-Host ("Placa de red: " + $a.Name)',
+      '  $r = Read-Host "Escribi S y Enter para volver a IP automatica"', '  if ($r -notmatch "^[sS]") { Write-Host "Cancelado."; return }', '  Volver-Automatico $a.ifIndex', '  Write-Host "Listo: la IP vuelve a ser automatica." -ForegroundColor Green',
+      '} catch { Write-Host ("No se pudo completar: " + $_) -ForegroundColor Red }'])) };
+  }
+
+  return { TABLES, ESTADOS, SOURCES, TERMS, keys, range, letter, safe, txt, toRow, fromRows, stamp, nice, uid, norm, MAIL, importAll, yearOf, yearRows, ipv4, mac, network, ipScript, dhcpScript, receipt, receiptNo, mime };
 });

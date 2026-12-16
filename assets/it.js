@@ -41,6 +41,13 @@
   const batchGet = async (id, ranges) => (await api('GET', SHEETS + id + '/values:batchGet?' + ranges.map((r) => 'ranges=' + encodeURIComponent(r)).join('&') + '&valueRenderOption=UNFORMATTED_VALUE')).valueRanges.map((v) => v.values || []);
   const tabs = Object.keys(D.TABLES);
   async function load() { const v = await batchGet(S.cfg.hoja, tabs.map((t) => D.range(t))); tabs.forEach((t, i) => { S.data[t] = D.fromRows(t, v[i]); }); }
+  /** Parámetros de la red (pestaña Config: Clave, Valor). Si la pestaña no existe, se usan los valores por defecto. */
+  async function loadNet() { try { const v = (await batchGet(S.cfg.hoja, ['Config!A1:B40']))[0]; S.net = Object.fromEntries(v.slice(1).map((r) => [D.txt(r[0]).trim(), D.txt(r[1]).trim()]).filter((r) => r[0])); } catch (err) { if (err.code !== 'api') throw err; S.net = S.net || {}; } }
+  async function saveNet(n) {
+    const values = [['Clave', 'Valor'], ...['prefijo', 'puerta', 'dns1', 'dns2'].map((k) => [k, D.safe(n[k])])], put = () => api('PUT', SHEETS + S.cfg.hoja + '/values/' + encodeURIComponent('Config!A1:B5') + '?valueInputOption=RAW', { values });
+    try { await put(); } catch (err) { if (err.code !== 'api') throw err; await api('POST', SHEETS + S.cfg.hoja + ':batchUpdate', { requests: [{ addSheet: { properties: { title: 'Config' } } }] }); await put(); }
+    S.net = n;
+  }
   async function append(t, list) {
     if (!list.length) return;
     await api('POST', SHEETS + S.cfg.hoja + '/values/' + encodeURIComponent(D.range(t)) + ':append?valueInputOption=RAW&insertDataOption=INSERT_ROWS', { values: list.map((o) => D.toRow(t, o)) });
@@ -107,7 +114,8 @@
   function editar(t, o) {
     const T = D.TABLES[t], isNew = !o; o = o || { Estado: t === 'Equipos' ? 'Guardado' : t === 'Incidencias' ? 'Abierta' : '' };
     const hist = t === 'Equipos' && !isNew ? S.data.Movimientos.filter((m) => m.EquipoID === o.ID).sort((a, b) => b.Fecha.localeCompare(a.Fecha)) : [];
-    const acts = t === 'Equipos' && !isNew ? `<div class="mb-3 d-flex flex-wrap gap-2">${o.Estado === 'Entregado' ? `<button type="button" class="btn btn-primary" data-act="recibir" data-id="${e(o.ID)}">Recibir devolución</button>` : `<button type="button" class="btn btn-primary" data-act="entregar" data-id="${e(o.ID)}">Entregar a alguien</button>`}</div>` : '';
+    const ipBtn = !isNew && (t === 'Red' || t === 'Equipos') && D.ipv4(o.IP) ? `<button type="button" class="btn" data-act="ip" data-id="${e(o.ID)}"><i class="ti ti-download me-2"></i>Descargar configuración de IP fija</button>` : '';
+    const acts = t === 'Equipos' && !isNew ? `<div class="mb-3 d-flex flex-wrap gap-2">${o.Estado === 'Entregado' ? `<button type="button" class="btn btn-primary" data-act="recibir" data-id="${e(o.ID)}">Recibir devolución</button>` : `<button type="button" class="btn btn-primary" data-act="entregar" data-id="${e(o.ID)}">Entregar a alguien</button>`}${ipBtn}</div>` : ipBtn ? `<div class="mb-3">${ipBtn}</div>` : '';
     modal(isNew ? 'Agregar ' + T.one : o[T.list[0]] || T.title, `${acts}<div class="row">${T.cols.filter((c) => c.k !== 'ID' && !c.auto).map((c) => field(c, o[c.k] || '')).join('')}</div>
       ${hist.length ? `<h4>Historial de entregas</h4><ul class="list-unstyled small mb-0">${hist.map((m) => `<li class="mb-1">${e(D.nice(m.Fecha))} · <b>${e(m.Tipo)}</b> · ${e(m.Persona)}${m.Observaciones ? ' · ' + e(m.Observaciones) : ''}</li>`).join('')}</ul>` : ''}`,
       `${isNew ? '' : '<button type="button" class="btn btn-ghost-danger me-auto" data-act="borrar">Borrar</button>'}<button type="button" class="btn" data-close>Cancelar</button><button class="btn btn-primary" type="submit">Guardar</button>`);
@@ -133,6 +141,27 @@
         ${rows.map((r) => `<tr><td class="fw-medium">${e(r.equipo)}</td><td>${e(r.persona)}</td><td>${r.entrega ? who(r.entrega) : '<span class="text-secondary">Sin registro</span>'}</td><td>${r.devolucion ? who(r.devolucion) : '<span class="badge bg-orange-lt">Sin devolver</span>'}</td>
           <td class="text-end d-print-none">${[r.entrega, r.devolucion].filter(Boolean).map((m) => `<button class="btn btn-sm btn-ghost-secondary" data-act="acta" data-id="${e(m.ID)}" title="Imprimir ${m.Tipo === 'Entrega' ? 'el acta de entrega' : 'la constancia de devolución'}"><i class="ti ti-printer"></i><span class="visually-hidden">Imprimir ${e(m.Tipo)}</span></button>`).join('')}</td></tr>`).join('') || `<tr><td colspan="5" class="text-secondary text-center py-4">No hay entregas ni devoluciones anotadas en ${e(year)}.</td></tr>`}</tbody></table></div>
         <div class="card-footer text-secondary small">${rows.length} en ${e(year)} · ${rows.filter((r) => !r.devolucion).length} sin devolver</div></div>`);
+  }
+
+  /** Script de IP fija para una computadora: muestra qué va a poner, deja ajustar la red y lo descarga. */
+  function ipFija(id) {
+    const dev = S.data[S.tab].find((o) => o.ID === id); if (!dev) return;
+    run(async () => {
+      await loadNet(); const n = D.network(S.net, dev.IP), dup = [...S.data.Red, ...S.data.Equipos].filter((o) => o.ID !== dev.ID && D.ipv4(o.IP) === D.ipv4(dev.IP)).map((o) => o.Nombre);
+      const inp = (k, label, hint) => `<div class="col-md-6 mb-3"><label class="form-label" for="n-${k}">${label}</label><input class="form-control" id="n-${k}" name="${k}" value="${e(n[k])}" maxlength="15" inputmode="decimal">${hint ? `<div class="form-hint">${hint}</div>` : ''}</div>`;
+      modal('IP fija para ' + dev.Nombre, `<p>Vas a descargar un archivo que deja esta computadora con la IP <b>${e(D.ipv4(dev.IP))}</b>${D.mac(dev.MAC) ? '' : ' (no tiene MAC anotada: el archivo va a usar la placa de red que esté conectada)'}.</p>
+        ${dup.length ? `<div class="alert alert-warning" role="alert">Esa misma IP también está anotada en: ${e(dup.join(', '))}. Dos equipos no pueden usar la misma.</div>` : ''}
+        <h4>Datos de la red</h4><div class="row">${inp('puerta', 'Puerta de enlace', 'La dirección del router.')}${inp('prefijo', 'Prefijo', '24 equivale a la máscara 255.255.255.0.')}${inp('dns1', 'DNS principal')}${inp('dns2', 'DNS secundario')}</div>
+        <p class="form-hint">Se guardan para la próxima vez; son los mismos para todas las computadoras.</p>
+        <h4>Cómo se usa</h4><ol class="mb-0"><li>Pasá el archivo a esa computadora (pendrive o Drive).</li><li>Doble clic. Windows pide permiso de administrador: aceptá.</li><li>Te muestra lo que va a cambiar; escribí <b>S</b> y Enter.</li><li>Al terminar prueba la conexión. Si no hay, te ofrece volver a como estaba.</li></ol>`,
+        `<button type="button" class="btn me-auto" data-act="ip-auto">Descargar «volver a automática»</button><button type="button" class="btn" data-close>Cancelar</button><button class="btn btn-primary" type="submit"><i class="ti ti-download me-2"></i>Descargar</button>`);
+      $('#mform').onsubmit = (ev) => { ev.preventDefault(); run(async () => {
+        const d = formData(); for (const k of ['puerta', 'dns1']) if (!D.ipv4(d[k])) throw fail('Revisá «' + (k === 'puerta' ? 'Puerta de enlace' : 'DNS principal') + '»: tiene que ser una dirección como 192.168.1.1.', 'form');
+        if (d.dns2 && !D.ipv4(d.dns2)) throw fail('Revisá el DNS secundario, o dejalo vacío.', 'form');
+        const net = D.network(d, dev.IP), same = ['prefijo', 'puerta', 'dns1', 'dns2'].every((k) => (S.net[k] || '') === net[k]); if (!same) await saveNet(net);
+        const sc = D.ipScript(dev, net); G.download(sc.name, sc.text, 'application/x-bat'); closeModal(); toast('Descargado: ' + sc.name);
+      }, $('#mform [type=submit]')); };
+    });
   }
 
   /** Entrega o devolución, en un solo formulario guiado. */
@@ -201,7 +230,7 @@
     if (a) { const act = a.dataset.act, id = a.dataset.id;
       if (act === 'salir') { for (const k of Object.keys(tokens)) { try { google.accounts.oauth2.revoke(tokens[k].value); } catch { /* da igual */ } delete tokens[k]; } S.me = ''; return entrada(); }
       if (act === 'entregar') return movimiento('Entrega', id); if (act === 'recibir') return movimiento('Devolución', id);
-      if (act === 'acta') return acta(id); if (act === 'imprimir') return window.print(); if (act === 'importar') return importar(a);
+      if (act === 'ip') return ipFija(id); if (act === 'ip-auto') { const sc = D.dhcpScript(); return G.download(sc.name, sc.text, 'application/x-bat'); } if (act === 'acta') return acta(id); if (act === 'imprimir') return window.print(); if (act === 'importar') return importar(a);
       if (act === 'nuevo') return editar(S.tab); if (act === 'nueva-incidencia') { location.hash = '#/Incidencias'; S.tab = 'Incidencias'; render(); return editar('Incidencias'); }
       if (act === 'ir-equipos') { location.hash = '#/Equipos'; return; }
       if (act === 'entrar') return run(entrar, a);

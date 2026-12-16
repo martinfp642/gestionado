@@ -44,3 +44,15 @@ test('registro por año: quién entregó y quién recibió, también sin entrega
   const n = D.yearRows(movs, '2027'); assert.equal(n.length, 1); assert.equal(n[0].devolucion, null); assert.equal(D.yearRows(movs, 2025)[0].persona, 'Leo');
   assert.match(D.receipt(Object.assign({ Accesorios: '', Observaciones: '' }, movs[0]), 'HCA').text, /Año lectivo: 2026/);
 });
+test('script de IP fija: una computadora, solo ASCII y con los datos validados', () => {
+  const sc = D.ipScript({ Nombre: "Dirección'; Remove-Item C:\\ -Recurse #", IP: ' 192.168.1.54 ', MAC: 'f4:b5:20:5c:df:65' }, { puerta: '', prefijo: '99', dns1: 'x', dns2: '' });
+  assert.equal(sc.ip, '192.168.1.54'); assert.equal(sc.mac, 'F4B5205CDF65'); assert.deepEqual(sc.net, { prefijo: '24', puerta: '192.168.1.1', dns1: '192.168.1.1', dns2: '' });
+  assert.match(sc.name, /^ip-fija-direccion-remove-item-c-recurse\.bat$/); assert.ok(/^[\x09\x0a\x0d\x20-\x7e]*$/.test(sc.text), 'ASCII'); assert.ok(!/[^\r]\n/.test(sc.text), 'CRLF');
+  assert.match(sc.text, /\$nombre = 'Direccion Remove-Item C -Recurse'\r\n\$ip = '192\.168\.1\.54'\r\n\$prefijo = 24\r\n\$puerta = '192\.168\.1\.1'\r\n\$dns = @\('192\.168\.1\.1'\)\r\n\$mac = 'F4B5205CDF65'/);
+  assert.ok(sc.text.startsWith('@echo off\r\n')); assert.equal(sc.text.split('#GST-PS').length, 3); assert.ok(sc.text.lastIndexOf('#GST-PS') > sc.text.indexOf('exit /b\r\n\r\n') - 1);
+  const ps = sc.text.slice(sc.text.lastIndexOf('#GST-PS')); assert.ok(!/\bpause\b|^echo/m.test(ps)); assert.match(ps, /New-NetIPAddress -InterfaceIndex \$a\.ifIndex -IPAddress \$ip -PrefixLength \$prefijo -DefaultGateway \$puerta/);
+  for (const [a, b] of [['{', '}'], ['(', ')']]) assert.equal(ps.split(a).length, ps.split(b).length, 'balance ' + a);
+  assert.throws(() => D.ipScript({ Nombre: 'x', IP: '192.168.1.300' })); assert.throws(() => D.ipScript({ Nombre: 'x', IP: '' }));
+  assert.equal(D.ipv4('10.0.0.5; calc'), ''); assert.equal(D.mac('zz'), '');
+  const d = D.dhcpScript(); assert.match(d.text, /-Dhcp Enabled/); assert.ok(/^[\x09\x0a\x0d\x20-\x7e]*$/.test(d.text));
+});
