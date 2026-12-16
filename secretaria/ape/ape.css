@@ -68,3 +68,9 @@ details.doc summary b { flex:1; }
 }
 
 .falta{color:#b3261e}
+.tabs .paso { display:inline-block; min-width:1.35rem; height:1.35rem; line-height:1.35rem; text-align:center; border-radius:50%; background:var(--line); color:var(--ink); font-size:.8rem; font-weight:600; margin-right:.35rem; }
+.tabs .paso.ok { background:var(--ok-lt); color:#2f5d2a; }
+.guia { background:#fff8e6; border:1px solid #e6d29a; border-left:5px solid #d9a521; border-radius:6px; padding:.7rem .9rem; margin-bottom:1rem; }
+.guia.ok { background:var(--ok-lt); border-color:#b9cfae; border-left-color:#5a8a4f; }
+.guia ol { margin:.5rem 0 .2rem; padding-left:1.3rem; } .guia li { margin:.2rem 0; } .guia .estado { margin:.4rem 0 0; }
+.hola p { margin:.3rem 0 0; } .pasos { margin:1rem 0 1.5rem; }

@@ -20,7 +20,8 @@
   }
   function fresh() { return Object.assign(M.empty(), february()); }
   let S; try { S = M.clean(JSON.parse(localStorage.getItem(KEY))); if (!S.from) Object.assign(S, february()); } catch (e) { S = fresh(); }
-  const ui = { tab: 'fechas', sel: null, view: '', cards: 'student', find: '', by: 'grado' };
+  const ui = { tab: 'fechas', sel: null, view: '', cards: 'student', find: '', by: 'grado', help: true };
+  try { ui.help = localStorage.getItem(KEY + '-ayuda') !== 'no'; } catch (e) { /* queda a la vista */ }
   let timer = 0; const save = () => { clearTimeout(timer); timer = setTimeout(() => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { say('No se pudo guardar en este navegador. Usá «Guardar archivo».'); } }, 300); };
   window.addEventListener('pagehide', () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { /* ya se avisó */ } });
   let hide = 0; function say(t) { const el = document.getElementById('toast'); el.textContent = t; el.classList.add('ver'); clearTimeout(hide); hide = setTimeout(() => el.classList.remove('ver'), 6000); }
@@ -30,12 +31,43 @@
 
   // ───── pantallas
   const TABS = [['fechas', 'Días y horarios'], ['docentes', 'Docentes'], ['apes', 'APE'], ['estudiantes', 'Estudiantes'], ['calendario', 'Calendario'], ['fichas', 'Fichas']];
+  /** La guía: qué se hace en cada paso y qué falta para darlo por terminado. */
+  const GUIDE = {
+    fechas: ['Elegí los días y las horas', ['Poné <b>desde</b> y <b>hasta</b> qué día hay APE y qué días de la semana se usan.', 'Agregá los días que <b>hay que evitar</b> (feriados, reuniones) y, si hace falta, algún día suelto.', 'Revisá los <b>horarios de cada día</b>: cada renglón es una «hora» en la que puede haber APE.']],
+    docentes: ['Cargá a los docentes con sus horas', ['Escribí el nombre de cada docente y tocá «Agregar docente» (o pegá toda la lista).', 'Abrí a cada uno tocando su nombre. Si viene <b>solo en el horario que tuvo en el año</b>, tocá «Solo las horas que marque».', 'Marcá con ✓ las horas en las que viene. En las ✕ nunca se le va a poner nada.']],
+    apes: ['Anotá cada APE', ['Un renglón por cada <b>materia y nivel</b>, con su docente. Si vas a pegar la lista de estudiantes con el docente, se crean solos en el paso 4 y acá solo los revisás.', 'En <b>«Cuánto»</b> poné las horas y elegí «por semana» si el docente tiene que cumplir esa carga cada semana.', 'Si esas horas son de mañana o de tarde, elegí el <b>turno</b>.']],
+    estudiantes: ['Decí quién va a cada APE', ['Copiá de tu planilla las columnas <b>Estudiante, Grupo, Materia</b> y pegalas en el cuadro.', 'Tocá «Cargar la lista». Quien tiene varias materias aparece con varios APE.', 'Revisá la tabla de abajo: podés sumarle o quitarle un APE a cada estudiante.']],
+    calendario: ['Armá el calendario', ['Tocá <b>«Armar el calendario»</b>: se ubican todas las horas sin que a nadie se le crucen.', 'Si algo queda <b>sin ubicar</b>, el cartel rojo dice qué choca. Arreglalo en el paso que corresponda y volvé a armar.', 'Para mover algo a mano: tocá la ficha y después el casillero. Con 📌 queda fija.']],
+    fichas: ['Imprimí las fichas', ['Elegí si querés las fichas de <b>estudiantes</b> o de <b>docentes</b>.', 'Tocá «Imprimir» para tener una ficha por persona, o «Descargar planilla» para compartirla.', 'Guardá una copia con «Guardar archivo» (arriba a la derecha).']],
+  };
+  function progress() {
+    const days = M.dates(S), evs = M.events(S), r = M.roster(S), placed = evs.filter((e) => S.place[e.key]).length, bad = Object.keys(M.check(S)).length, miss = {};
+    if (!days.length) miss.fechas = 'elegir las fechas'; else if (S.blocks.some((b) => !b.start || !b.end)) miss.fechas = 'completar la hora de inicio y de fin de cada horario';
+    const short = S.teachers.filter((t) => !M.teacherLoad(S, t.id).ok);
+    if (!S.teachers.length) miss.docentes = 'agregar al menos un docente'; else if (short.length) miss.docentes = 'darle más horas a ' + short.map((t) => t.name).join(' y ') + ' (o bajar las horas de sus APE)';
+    const noT = S.apes.filter((a) => !a.teacher).length, noS = S.apes.filter((a) => !a.subject).length, noN = S.apes.filter((a) => !a.meetings && !a.challenge).length;
+    if (!S.apes.length) miss.apes = 'anotar al menos un APE (o pegar la lista en el paso 4)'; else if (noS) miss.apes = 'ponerle la materia a ' + noS + ' APE'; else if (noT) miss.apes = 'elegir el docente de ' + noT + ' APE'; else if (noN) miss.apes = 'poner cuántas horas tiene ' + noN + ' APE';
+    const noE = S.apes.filter((a) => !r.get(a.id).length).length;
+    if (!S.students.length) miss.estudiantes = 'cargar a los estudiantes'; else if (noE) miss.estudiantes = 'anotar estudiantes en ' + noE + ' APE que no tienen ninguno (o quitar esos APE)';
+    if (!evs.length) miss.calendario = 'completar los pasos anteriores'; else if (!placed) miss.calendario = 'tocar «Armar el calendario»'; else if (placed < evs.length) miss.calendario = 'ubicar ' + (evs.length - placed) + ' que quedaron sin lugar'; else if (bad) miss.calendario = 'resolver ' + bad + ' coincidencias';
+    if (miss.calendario) miss.fichas = 'terminar el calendario';
+    return miss;
+  }
   function render() {
     prune();
     const n = { fechas: M.dates(S).length, docentes: S.teachers.length, apes: S.apes.length, estudiantes: S.students.length, calendario: Object.keys(S.place).length };
+    const miss = progress(), at = TABS.findIndex(([k]) => k === ui.tab), [title, list] = GUIDE[ui.tab], prev = TABS[at - 1], next = TABS[at + 1], todo = TABS.find(([k]) => miss[k] && k !== 'fichas');
+    const blank = !S.teachers.length && !S.apes.length && !S.students.length;
     app.innerHTML = `<div class="cabeza"><input type="text" value="${esc(S.name)}" data-set="name" aria-label="Nombre del calendario" maxlength="120"></div>
-      <div class="tabs" role="tablist">${TABS.map(([k, t]) => `<button role="tab" aria-selected="${ui.tab === k}" data-act="tab" data-v="${k}">${t}${n[k] != null ? `<span class="n">${n[k]}</span>` : ''}</button>`).join('')}</div>
-      ${({ fechas: vFechas, docentes: vDocentes, apes: vApes, estudiantes: vEstudiantes, calendario: vCalendario, fichas: vFichas })[ui.tab]()}`;
+      ${blank && ui.tab === 'fechas' ? `<div class="caja hola noimp"><h2>¿Primera vez? Son 6 pasos</h2><p>Vas de izquierda a derecha: días, docentes, APE, estudiantes, calendario y fichas. En cada paso te decimos qué hacer y qué falta. Si preferís verlo armado antes de cargar lo tuyo: <button class="btn chico" data-act="example">Ver un ejemplo</button></p></div>` : ''}
+      <div class="tabs" role="tablist">${TABS.map(([k, t], i) => `<button role="tab" aria-selected="${ui.tab === k}" data-act="tab" data-v="${k}" title="${miss[k] ? 'Falta ' + esc(miss[k]) : 'Listo'}"><span class="paso ${miss[k] ? '' : 'ok'}">${miss[k] ? i + 1 : '✓'}</span>${t}${n[k] != null ? `<span class="n">${n[k]}</span>` : ''}</button>`).join('')}</div>
+      <div class="guia noimp ${miss[ui.tab] ? '' : 'ok'}"><div class="fila"><b>Paso ${at + 1} de ${TABS.length} · ${title}</b><span class="hueco"></span><button class="btn chico" data-act="help">${ui.help ? 'Ocultar la ayuda' : '¿Qué hago acá?'}</button></div>
+        ${ui.help ? `<ol>${list.map((x) => `<li>${x}</li>`).join('')}</ol>` : ''}
+        <p class="estado">${miss[ui.tab] ? '<b>Te falta:</b> ' + esc(miss[ui.tab]) + '.' : ui.tab === 'fichas' ? '<b>✓ Todo listo.</b> Ya podés imprimir y repartir.' : '<b>✓ Este paso está listo.</b>' + (next ? ' Seguí con el paso ' + (at + 2) + '.' : '')}</p></div>
+      ${({ fechas: vFechas, docentes: vDocentes, apes: vApes, estudiantes: vEstudiantes, calendario: vCalendario, fichas: vFichas })[ui.tab]()}
+      <div class="fila pasos noimp">${prev ? `<button class="btn" data-act="go" data-to="${prev[0]}">← ${at}. ${prev[1]}</button>` : ''}<span class="hueco"></span>
+        ${todo && todo[0] !== ui.tab && (!next || todo[0] !== next[0]) && TABS.indexOf(todo) < at ? `<button class="btn" data-act="go" data-to="${todo[0]}">Volver a lo que falta: ${TABS.indexOf(todo) + 1}. ${todo[1]}</button>` : ''}
+        ${next ? `<button class="btn ${miss[ui.tab] ? '' : 'fuerte'}" data-act="go" data-to="${next[0]}">Siguiente: ${at + 2}. ${next[1]} →</button>` : ''}</div>`;
   }
   const chips = (list, act, cls) => list.map((d) => `<span class="chip ${cls || ''}">${esc(long(d))}<button data-act="${act}" data-v="${d}" aria-label="Quitar ${esc(long(d))}">×</button></span>`).join('') || '<span class="ayuda">Ninguno.</span>';
 
@@ -144,6 +176,8 @@
   const addTeacher = (name) => { name = name.trim().slice(0, 120); if (!name || S.teachers.some((t) => M.norm(t.name) === M.norm(name))) return false; S.teachers.push({ id: M.uid('d'), name, off: {}, offDates: [] }); return true; };
   const ACT = {
     tab: (v) => { ui.tab = v; ui.sel = null; },
+    go: (v, el) => { ui.tab = el.dataset.to; ui.sel = null; window.scrollTo(0, 0); },
+    help: () => { ui.help = !ui.help; try { localStorage.setItem(KEY + '-ayuda', ui.help ? 'si' : 'no'); } catch (e) { /* no importa */ } },
     weekday: (v) => { v = Number(v); S.weekdays = S.weekdays.includes(v) ? S.weekdays.filter((x) => x !== v) : [...S.weekdays, v].sort(); },
     'skip-add': () => { const d = val('skip'); if (M.parse(d) && !S.skip.includes(d)) S.skip = [...S.skip, d].sort(); S.extra = S.extra.filter((x) => x !== d); },
     'skip-del': (v) => { S.skip = S.skip.filter((x) => x !== v); },
