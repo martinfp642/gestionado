@@ -259,10 +259,14 @@
       route();
     }; });
   }
-  const table = (title, headers, data) => `<div class="card"><div class="card-header"><h3 class="card-title">${title}</h3><div class="card-actions text-secondary small">${data.length} en total</div></div>
-    ${data.length ? `<div class="table-responsive table-scroll"><table class="table table-vcenter card-table table-striped"><thead><tr>${headers.map((h) => `<th>${e(h)}</th>`).join('')}</tr></thead>
-      <tbody>${data.map((r) => `<tr>${headers.map((h, i) => `<td class="${i === 0 ? 'text-secondary text-nowrap' : ''}">${e(r[i] || '')}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`
-    : '<div class="empty"><div class="empty-icon"><i class="ti ti-inbox fs-1"></i></div><p class="empty-title">Todavía no hay respuestas</p><p class="empty-subtitle text-secondary">Cuando alguien complete el enlace, aparecerá acá y en tu hoja de Drive.</p></div>'}</div>`;
+  // Quien respondió más de una vez: coincide un dato que identifica a la persona (nombre, cédula, correo, teléfono).
+  const repeated = (data, off, headers) => { const seen = new Map(), id = headers.map((h, i) => i >= off && /nombre|c[eé]dula|documento|correo|mail|tel[eé]fono|celular/i.test(h)), any = id.some(Boolean);
+    const keys = (r) => [...new Set(r.filter((v, i) => v && (any ? id[i] : i === off)).map((v) => String(v).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim()))];
+    data.forEach((r) => keys(r).forEach((k) => seen.set(k, (seen.get(k) || 0) + 1))); return new Set(data.filter((r) => keys(r).some((k) => seen.get(k) > 1))); };
+  const table = (title, headers, data, off) => { const rep = off ? repeated(data, off, headers) : new Set(); return `<div class="card"><div class="card-header"><h3 class="card-title">${title}</h3><div class="card-actions text-secondary small">${rep.size ? `<span class="badge bg-warning-lt me-2">${rep.size} de personas que respondieron más de una vez</span>` : ''}${data.length} en total</div></div>
+    ${data.length ? `<div class="table-responsive table-scroll"><table class="table table-vcenter card-table table-striped"><thead><tr>${headers.map((h) => `<th>${e(h)}</th>`).join('')}${off ? '<th class="w-1"></th>' : ''}</tr></thead>
+      <tbody>${data.map((r) => `<tr class="${rep.has(r) ? 'table-warning' : ''}">${headers.map((h, i) => `<td class="${i === 0 ? 'text-secondary text-nowrap' : ''}">${e(r[i] || '')}${i === off && rep.has(r) ? ' <span class="badge bg-warning-lt">repetida</span>' : ''}</td>`).join('')}${off ? `<td><button class="btn btn-sm btn-ghost-danger" data-del-row="${r.n}" title="Eliminar esta respuesta" aria-label="Eliminar la respuesta de ${e(r[off] || '')}"><i class="ti ti-trash"></i></button></td>` : ''}</tr>`).join('')}</tbody></table></div>`
+    : '<div class="empty"><div class="empty-icon"><i class="ti ti-inbox fs-1"></i></div><p class="empty-title">Todavía no hay respuestas</p><p class="empty-subtitle text-secondary">Cuando alguien complete el enlace, aparecerá acá y en tu hoja de Drive.</p></div>'}</div>`; };
 
   async function viewModule(id) {
     const m = await loadModule(id), c = m.meta.config;
@@ -270,7 +274,7 @@
     const rows = await D.readSheet(id, 'Respuestas'), headers = rows[0] || G.headers(m.meta.type, c), off = m.meta.type === 'turnos' ? 4 : 1;
     // En pantalla, la disponibilidad horaria se muestra resumida; la hoja y el CSV conservan el código original.
     const grids = (c.fields || []).map((f, i) => [f, off + i]).filter(([f, col]) => f.type === 'horario' && headers[col] === f.label);
-    const data = rows.slice(1).map((r) => { if (!grids.length) return r; const x = r.slice(); grids.forEach(([f, col]) => { if (x[col]) x[col] = G.horarioText(x[col], f); }); return x; });
+    const data = rows.slice(1).map((r, i) => { const x = r.slice(); x.n = i + 2; grids.forEach(([f, col]) => { if (x[col]) x[col] = G.horarioText(x[col], f); }); return x; }).filter((r) => r.some((v) => v !== ''));
     let body;
     if (m.meta.type === 'turnos') {
       const taken = {}; data.forEach((r) => { const k = `${r[2]} ${r[3]}`; taken[k] = (taken[k] || 0) + 1; });
@@ -285,7 +289,7 @@
           <div class="card-body"><div class="table-responsive"><table class="heat-table"><thead><tr><th></th>${s.times.map((t) => `<th>${t.endsWith(':00') ? t.slice(0, 2) + ' h' : ''}</th>`).join('')}</tr></thead><tbody>
           ${s.days.map((d) => `<tr><th class="text-nowrap pe-2">${e(d.short)}</th>${d.slots.map((x) => `<td><i class="heat heat-${x.used === 0 ? 0 : x.free === 0 ? 2 : 1}" title="${e(d.short)} ${x.time} · ${x.used} de ${s.cap} ocupados"></i></td>`).join('')}</tr>`).join('')}
           </tbody></table></div></div></div></div></div>` : ''}
-        ${table('Reservas (ordenadas por día y hora)', headers, data)}`;
+        ${table('Reservas (ordenadas por día y hora)', headers, data, off)}`;
     } else {
       const perDay = {}; data.forEach((r) => { const d = String(r[0] || '').slice(0, 10); if (d) perDay[d] = (perDay[d] || 0) + 1; });
       const series = Object.entries(perDay).sort().slice(-14), top = Math.max(1, ...series.map((x) => x[1])), last = data[data.length - 1];
@@ -293,10 +297,19 @@
         ${G.stat('Campos del formulario', (c.fields || []).length)}${G.stat('Última respuesta', last ? String(last[0]).slice(11) : '—', last ? G.dayLabel(String(last[0]).slice(0, 10)) : 'Todavía sin respuestas')}</div>
         ${series.length ? `<div class="card mb-3"><div class="card-header"><h3 class="card-title">Respuestas por día</h3></div><div class="card-body"><div class="vbars" role="img" aria-label="Respuestas por día">
           ${series.map(([d, n]) => `<div class="vbar" title="${e(G.dayLabel(d))}: ${n}"><div class="vbar-value">${n}</div><div class="vbar-col"><div class="vbar-fill" style="height:${(n / top) * 100}%"></div></div><div class="vbar-label">${e(G.dayLabel(d, false))}</div></div>`).join('')}</div></div></div>` : ''}
-        ${table('Respuestas', headers, data.slice().reverse())}`;
+        ${table('Respuestas', headers, data.slice().reverse(), off)}`;
     }
     view.innerHTML = page(modHeader(m), shareCard(m) + body);
     bindShare(m, rows);
+    $$('[data-del-row]').forEach((b) => b.addEventListener('click', async () => {
+      const n = Number(b.dataset.delRow), r = rows[n - 1]; if (!r) return;
+      const who = r[off] || 'esta persona', turno = m.meta.type === 'turnos';
+      if (!confirm(`¿Eliminar la ${turno ? `reserva de ${who} del ${G.dayLabel(r[2])} a las ${r[3]} h` : `respuesta de ${who} (${r[0]})`}?\n\n${turno ? 'El turno queda libre para otra persona. ' : ''}Se borra la fila de tu hoja de cálculo. Si te equivocás, se recupera desde el historial de versiones de la hoja.`)) return;
+      b.disabled = true;
+      try { await D.deleteRow(id, 'Respuestas', n, r); setFlash('success', turno ? 'Reserva eliminada. El turno quedó libre.' : 'Respuesta eliminada.'); }
+      catch (err) { setFlash('danger', err.user ? err.message : 'No se pudo eliminar. Probá de nuevo.'); }
+      route();
+    }));
   }
 
   // ---------- Votación ----------

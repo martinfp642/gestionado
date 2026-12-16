@@ -93,6 +93,7 @@ function createFake() {
       if (method === 'PATCH') { if (body.trashed) { const trash = (x) => { x.trashed = true; [...files.values()].filter((c) => (c.parents || []).includes(x.id)).forEach(trash); }; trash(f); } if (body.name) f.name = body.name; if (body.description != null) f.description = body.description; Object.assign(f.appProperties, body.appProperties || {}); }
       return pub(f);
     }
+    if ((m = p.match(/^\/v4\/spreadsheets\/([^/:]+)$/)) && method === 'GET') { const f = files.get(m[1]); if (!f || !f.sheets) return { error: { code: 404, message: 'No encontrado' } }; return { sheets: Object.keys(f.sheets).map((title, sheetId) => ({ properties: { sheetId, title } })) }; }
     if ((m = p.match(/^\/v4\/spreadsheets\/([^/:]+):batchUpdate$/))) {
       const f = files.get(m[1]); if (!f) return { error: { code: 404, message: 'No encontrado' } };
       for (const r of body.requests) {

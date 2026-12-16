@@ -106,6 +106,13 @@
       await api(`${SHEETS}/${id}/values/${range(name, 'A:ZZ')}:clear`, { method: 'POST', body: {} });
       if (rows.length) await api(`${SHEETS}/${id}/values/${range(name, 'A1')}?valueInputOption=RAW`, { method: 'PUT', body: { values: rows } });
     },
+    /** Borra una fila de respuestas. Antes comprueba que la fila siga siendo la misma que se vio en pantalla. */
+    async deleteRow(id, name, n, expected) {
+      const [now, info] = await Promise.all([api(`${SHEETS}/${id}/values/${range(name, `A${n}:B${n}`)}`), api(`${SHEETS}/${id}?fields=sheets.properties(sheetId,title)`)]);
+      const row = (now.values || [[]])[0] || [], sheet = (info.sheets || []).find((x) => x.properties.title === name);
+      if (!sheet || String(row[0] || '') !== String(expected[0] || '') || String(row[1] || '') !== String(expected[1] || '')) { const err = new Error('La hoja cambió mientras tanto. Actualizamos la lista: probá de nuevo.'); err.user = true; throw err; }
+      await api(`${SHEETS}/${id}:batchUpdate`, { method: 'POST', body: { requests: [{ deleteDimension: { range: { sheetId: sheet.properties.sheetId, dimension: 'ROWS', startIndex: n - 1, endIndex: n } } }] } });
+    },
     addSheet: (id, title, hidden) => api(`${SHEETS}/${id}:batchUpdate`, { method: 'POST', body: { requests: [{ addSheet: { properties: { title, hidden: Boolean(hidden) } } }] } }),
     // Un módulo es una hoja de cálculo: la hoja de datos + la hoja oculta «_gestionado» con su configuración.
     async createModule(projectId, meta) {
