@@ -136,7 +136,7 @@
     shell(`<div class="card mb-3 border-primary d-print-none"><div class="card-body"><h3 class="card-title mb-1"><i class="ti ti-bolt me-1"></i>Entrega o devolución rápida</h3>
         <input class="form-control form-control-lg" id="fast" autocomplete="off" placeholder="Escribí el nombre, la serie o la etiqueta del equipo" aria-label="Buscar el equipo">
         <datalist id="fast-people">${[...people().keys()].sort((a, b) => a.localeCompare(b, 'es')).map((n) => `<option value="${e(n)}">`).join('')}</datalist><div id="fast-out" class="mt-2"></div>
-        <div class="mt-3 pt-2 border-top d-flex flex-wrap align-items-center gap-2"><span class="text-secondary small me-auto">¿Vuelve dañado, falta algo o querés anotar accesorios y observaciones?</span><button class="btn btn-sm" data-act="entregar">Entrega con detalle</button><button class="btn btn-sm" data-act="recibir">Devolución con detalle</button></div></div></div>
+        <div class="mt-3 pt-2 border-top d-flex flex-wrap align-items-center gap-2"><span class="text-secondary small me-auto">¿Querés mandar el comprobante por correo o anotar accesorios, estado y observaciones?</span><button class="btn btn-sm" data-act="entregar">Entrega con detalle</button><button class="btn btn-sm" data-act="recibir">Devolución con detalle</button></div></div></div>
       <div class="card mb-3"><div class="card-header"><h3 class="card-title">Equipos entregados ahora (${out.length})</h3></div><div class="table-responsive"><table class="table table-vcenter card-table"><thead><tr><th>Equipo</th><th>Lo tiene</th><th>Desde</th><th></th></tr></thead><tbody>
         ${out.map((x) => { const m = last(x.ID); return `<tr><td class="fw-medium">${e(x.Nombre)}</td><td>${e(x.Responsable)}<div class="text-secondary small">${e(x.Correo)}</div></td><td>${e(m ? D.nice(m.Fecha) : '')}</td><td class="text-end"><button class="btn btn-sm" data-act="recibir" data-id="${e(x.ID)}">Recibir</button></td></tr>`; }).join('') || '<tr><td colspan="4" class="text-secondary text-center py-4">No hay equipos entregados: está todo devuelto.</td></tr>'}</tbody></table></div></div>
       <div class="card"><div class="card-header"><h3 class="card-title me-auto">Registro del año</h3><select class="form-select w-auto d-print-none" id="year" aria-label="Año">${years.map((y) => `<option ${y === year ? 'selected' : ''}>${e(y)}</option>`).join('')}</select><button class="btn ms-2 d-print-none" data-act="imprimir"><i class="ti ti-printer me-1"></i>Imprimir</button></div>
@@ -191,17 +191,17 @@
     box.innerHTML = D.norm(q.value).length < 2 ? '<div class="text-secondary small">Escribí al menos dos letras o números. Si el equipo está entregado te ofrece <b>recibirlo</b>; si no, <b>entregarlo</b>.</div>'
       : !list.length ? '<div class="text-secondary">No hay ningún equipo con eso. Revisá cómo está escrito o agregalo en «Equipos».</div>'
       : list.map((x) => (x.Estado === 'Entregado'
-        ? `<div class="it-fast"><div class="me-auto"><b>${e(x.Nombre)}</b><div class="text-secondary small">Lo tiene ${e(x.Responsable || 'alguien')}${x.Correo ? ' · ' + e(x.Correo) : ''}</div></div><button class="btn btn-primary" data-act="fast-in" data-id="${e(x.ID)}"><i class="ti ti-arrow-down-left me-1"></i>Recibir</button></div>`
+        ? `<div class="it-fast"><div class="me-auto"><b>${e(x.Nombre)}</b><div class="text-secondary small">Lo tiene ${e(x.Responsable || 'alguien')}</div></div><button class="btn btn-primary" data-act="fast-in" data-id="${e(x.ID)}"><i class="ti ti-arrow-down-left me-1"></i>Recibir</button></div>`
         : `<form class="it-fast" data-fast="${e(x.ID)}"><div class="me-auto"><b>${e(x.Nombre)}</b><div class="text-secondary small">${e(x.Estado || 'Disponible')}${x['Salón'] ? ' · salón ' + e(x['Salón']) : ''}</div></div>
-          <input class="form-control" name="per" list="fast-people" required maxlength="120" placeholder="¿A quién?" aria-label="A quién se entrega ${e(x.Nombre)}"><input class="form-control" type="email" name="mail" maxlength="200" placeholder="su correo (opcional)" aria-label="Correo">
+          <input class="form-control" name="per" list="fast-people" required maxlength="120" placeholder="¿A quién?" aria-label="A quién se entrega ${e(x.Nombre)}">
           <button class="btn btn-primary"><i class="ti ti-arrow-up-right me-1"></i>Entregar</button></form>`)).join('') + (all.length > list.length ? `<div class="text-secondary small mt-1">Hay ${all.length - list.length} más: escribí algo más para afinar.</div>` : '');
   }
-  function fast(tipo, id, per, mail, btn) {
+  function fast(tipo, id, per, btn) {
     const eq = S.data.Equipos.find((x) => x.ID === id); if (!eq) return;
     return run(async () => {
-      if (mail && !D.MAIL.test(mail)) throw fail('Revisá el correo: no parece una dirección válida.', 'form');
-      const { m, want } = await registrar(tipo, eq, { Persona: per, Correo: mail, Documento: '', Accesorios: '', 'Estado del equipo': '', Observaciones: '', 'Año': '', mail: 'on', destino: 'Guardado' });
-      toast(`${tipo === 'Entrega' ? 'Entregado' : 'Recibido'}: ${eq.Nombre}${tipo === 'Entrega' ? ' → ' + per : ''}. Comprobante ${D.receiptNo(m)}${m.Aviso === 'Enviado' ? ', enviado por correo.' : want ? '. El correo no se pudo enviar: imprimilo desde el registro de abajo.' : '.'}`, want && m.Aviso !== 'Enviado');
+      // En el modo rápido no se pide ni se manda correo: el comprobante se imprime desde el registro si hace falta.
+      const { m } = await registrar(tipo, eq, { Persona: per, Correo: '', Documento: '', Accesorios: '', 'Estado del equipo': '', Observaciones: '', 'Año': '', mail: '', destino: 'Guardado' });
+      toast(`${tipo === 'Entrega' ? 'Entregado' : 'Recibido'}: ${eq.Nombre}${tipo === 'Entrega' ? ' → ' + per : ''}. Comprobante ${D.receiptNo(m)}.`);
       const q = $('#fast'); if (q) q.focus();
     }, btn);
   }
@@ -262,7 +262,7 @@
     const a = ev.target.closest('[data-act]');
     if (a) { const act = a.dataset.act, id = a.dataset.id;
       if (act === 'salir') { for (const k of Object.keys(tokens)) { try { google.accounts.oauth2.revoke(tokens[k].value); } catch { /* da igual */ } delete tokens[k]; } S.me = ''; return entrada(); }
-      if (act === 'fast-in') { const x = S.data.Equipos.find((q) => q.ID === id); return x && fast('Devolución', id, x.Responsable || 'Sin anotar', x.Correo || '', a); }
+      if (act === 'fast-in') { const x = S.data.Equipos.find((q) => q.ID === id); return x && fast('Devolución', id, x.Responsable || 'Sin anotar', a); }
       if (act === 'entregar') return movimiento('Entrega', id); if (act === 'recibir') return movimiento('Devolución', id);
       if (act === 'ip') return ipFija(id); if (act === 'ip-auto') { const sc = D.dhcpScript(); return G.download(sc.name, sc.text, 'application/x-bat'); } if (act === 'acta') return acta(id); if (act === 'imprimir') return window.print(); if (act === 'importar') return importar(a);
       if (act === 'nuevo') return editar(S.tab); if (act === 'nueva-incidencia') { location.hash = '#/Incidencias'; S.tab = 'Incidencias'; render(); return editar('Incidencias'); }
@@ -273,8 +273,8 @@
   });
   document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') closeModal(); if (ev.key === 'Enter' && ev.target.classList && ev.target.classList.contains('it-row')) ev.target.click();
     if (ev.key === 'Enter' && ev.target.id === 'fast') { const one = document.querySelectorAll('#fast-out .it-fast'); if (one.length === 1) { const i = one[0].querySelector('input[name=per]'); if (i) i.focus(); else one[0].querySelector('button').click(); } } });
-  document.addEventListener('submit', (ev) => { const f = ev.target.closest('form[data-fast]'); if (!f) return; ev.preventDefault(); fast('Entrega', f.dataset.fast, f.elements.per.value.trim(), f.elements.mail.value.trim(), f.querySelector('button')); });
-  document.addEventListener('input', (ev) => { if (ev.target.id === 'fast') return fastShow(); if (ev.target.name === 'per' && ev.target.form && ev.target.form.dataset.fast) { const c = people().get(ev.target.value.trim()); if (c && !ev.target.form.elements.mail.value) ev.target.form.elements.mail.value = c; return; } if (ev.target.id !== 'q') return; S.q = ev.target.value; render(); const q = $('#q'); q.focus(); q.setSelectionRange(q.value.length, q.value.length); });
+  document.addEventListener('submit', (ev) => { const f = ev.target.closest('form[data-fast]'); if (!f) return; ev.preventDefault(); fast('Entrega', f.dataset.fast, f.elements.per.value.trim(), f.querySelector('button')); });
+  document.addEventListener('input', (ev) => { if (ev.target.id === 'fast') return fastShow(); if (ev.target.id !== 'q') return; S.q = ev.target.value; render(); const q = $('#q'); q.focus(); q.setSelectionRange(q.value.length, q.value.length); });
   document.addEventListener('change', (ev) => { if (ev.target.id === 'year') { S.year = ev.target.value; return render(); } const k = ev.target.dataset && ev.target.dataset.filter; if (!k) return; (S.f[S.tab] = S.f[S.tab] || {})[k] = ev.target.value; render(); });
   window.addEventListener('hashchange', () => { if (!S.me) return; S.tab = decodeURIComponent(location.hash.replace(/^#\/?/, '')) || 'inicio'; S.q = ''; closeModal(); render(); });
 
