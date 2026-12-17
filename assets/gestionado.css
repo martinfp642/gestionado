@@ -188,3 +188,5 @@ button.horario-cell:focus-visible { outline:2px solid var(--tblr-primary); outli
 .it-acta { max-width:44rem; margin:0 auto; padding:2rem; font-size:1rem; } .it-acta h1 { font-size:1.6rem; } .it-acta th { width:9rem; text-align:left; }
 .it-firmas { display:flex; gap:3rem; margin-top:4rem; } .it-firmas div { flex:1; border-top:1px solid #000; padding-top:.4rem; }
 @media print { body.it-printing #view, body.it-printing #modal-root, body.it-printing footer { display:none !important; } body.it-printing #acta { display:block !important; } }
+
+.it-fast { display:flex; flex-wrap:wrap; align-items:center; gap:.5rem; padding:.55rem 0; border-top:1px solid var(--gst-line); } .it-fast:first-child { border-top:0; } .it-fast .form-control { width:auto; flex:1 1 11rem; max-width:16rem; }

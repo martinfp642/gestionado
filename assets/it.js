@@ -133,7 +133,10 @@
     const out = S.data.Equipos.filter((x) => x.Estado === 'Entregado'), last = (id) => S.data.Movimientos.filter((m) => m.EquipoID === id && m.Tipo === 'Entrega').sort((a, b) => b.Fecha.localeCompare(a.Fecha))[0];
     const now = String(new Date().getFullYear()), years = [...new Set([now, ...S.data.Movimientos.map(D.yearOf)])].filter(Boolean).sort().reverse(), year = years.includes(S.year) ? S.year : now, rows = D.yearRows(S.data.Movimientos, year);
     const who = (m) => (m ? `${e(D.nice(m.Fecha))}<div class="text-secondary small">${e(m['Registró'])}</div>` : '');
-    shell(`<div class="d-flex flex-wrap gap-2 mb-3 d-print-none"><button class="btn btn-primary btn-lg" data-act="entregar"><i class="ti ti-arrow-up-right me-2"></i>Entregar un equipo</button><button class="btn btn-lg" data-act="recibir"><i class="ti ti-arrow-down-left me-2"></i>Recibir una devolución</button></div>
+    shell(`<div class="card mb-3 border-primary d-print-none"><div class="card-body"><h3 class="card-title mb-1"><i class="ti ti-bolt me-1"></i>Entrega o devolución rápida</h3>
+        <input class="form-control form-control-lg" id="fast" autocomplete="off" placeholder="Escribí el nombre, la serie o la etiqueta del equipo" aria-label="Buscar el equipo">
+        <datalist id="fast-people">${[...people().keys()].sort((a, b) => a.localeCompare(b, 'es')).map((n) => `<option value="${e(n)}">`).join('')}</datalist><div id="fast-out" class="mt-2"></div>
+        <div class="mt-3 pt-2 border-top d-flex flex-wrap align-items-center gap-2"><span class="text-secondary small me-auto">¿Vuelve dañado, falta algo o querés anotar accesorios y observaciones?</span><button class="btn btn-sm" data-act="entregar">Entrega con detalle</button><button class="btn btn-sm" data-act="recibir">Devolución con detalle</button></div></div></div>
       <div class="card mb-3"><div class="card-header"><h3 class="card-title">Equipos entregados ahora (${out.length})</h3></div><div class="table-responsive"><table class="table table-vcenter card-table"><thead><tr><th>Equipo</th><th>Lo tiene</th><th>Desde</th><th></th></tr></thead><tbody>
         ${out.map((x) => { const m = last(x.ID); return `<tr><td class="fw-medium">${e(x.Nombre)}</td><td>${e(x.Responsable)}<div class="text-secondary small">${e(x.Correo)}</div></td><td>${e(m ? D.nice(m.Fecha) : '')}</td><td class="text-end"><button class="btn btn-sm" data-act="recibir" data-id="${e(x.ID)}">Recibir</button></td></tr>`; }).join('') || '<tr><td colspan="4" class="text-secondary text-center py-4">No hay equipos entregados: está todo devuelto.</td></tr>'}</tbody></table></div></div>
       <div class="card"><div class="card-header"><h3 class="card-title me-auto">Registro del año</h3><select class="form-select w-auto d-print-none" id="year" aria-label="Año">${years.map((y) => `<option ${y === year ? 'selected' : ''}>${e(y)}</option>`).join('')}</select><button class="btn ms-2 d-print-none" data-act="imprimir"><i class="ti ti-printer me-1"></i>Imprimir</button></div>
@@ -141,6 +144,7 @@
         ${rows.map((r) => `<tr><td class="fw-medium">${e(r.equipo)}</td><td>${e(r.persona)}</td><td>${r.entrega ? who(r.entrega) : '<span class="text-secondary">Sin registro</span>'}</td><td>${r.devolucion ? who(r.devolucion) : '<span class="badge bg-orange-lt">Sin devolver</span>'}</td>
           <td class="text-end d-print-none">${[r.entrega, r.devolucion].filter(Boolean).map((m) => `<button class="btn btn-sm btn-ghost-secondary" data-act="acta" data-id="${e(m.ID)}" title="Imprimir ${m.Tipo === 'Entrega' ? 'el acta de entrega' : 'la constancia de devolución'}"><i class="ti ti-printer"></i><span class="visually-hidden">Imprimir ${e(m.Tipo)}</span></button>`).join('')}</td></tr>`).join('') || `<tr><td colspan="5" class="text-secondary text-center py-4">No hay entregas ni devoluciones anotadas en ${e(year)}.</td></tr>`}</tbody></table></div>
         <div class="card-footer text-secondary small">${rows.length} en ${e(year)} · ${rows.filter((r) => !r.devolucion).length} sin devolver</div></div>`);
+    fastShow();
   }
 
   /** Script de IP fija para una computadora: muestra qué va a poner, deja ajustar la red y lo descarga. */
@@ -165,6 +169,43 @@
   }
 
   /** Entrega o devolución, en un solo formulario guiado. */
+  /** Anota una entrega o una devolución: el movimiento, el correo y el estado del equipo. */
+  async function registrar(tipo, eq, d) {
+      const back = tipo === 'Devolución', year = String(new Date().getFullYear());
+      const m = { ID: D.uid('m'), Fecha: D.stamp(), Tipo: tipo, EquipoID: eq.ID, Equipo: eq.Nombre, Persona: d.Persona, Correo: d.Correo, Documento: d.Documento || '', Accesorios: d.Accesorios, 'Estado del equipo': d['Estado del equipo'], Observaciones: d.Observaciones, 'Registró': S.me, Aviso: '', 'Año': /^\d{4}$/.test(d['Año']) ? d['Año'] : year };
+      const want = d.mail === 'on' && d.Correo, r = D.receipt(m, S.name);
+      // El permiso de Gmail se pide primero, mientras el clic todavía vale para abrir la ventana de Google.
+      let can = false; if (want) { try { await token(MAILSCOPE); can = true; } catch { can = false; } }
+      if (can) { try { await sendMail(d.Correo, r.subject, r.text); m.Aviso = 'Enviado'; } catch { m.Aviso = 'No se pudo enviar'; } } else m.Aviso = want ? 'No se pudo enviar' : 'Sin correo';
+      await append('Movimientos', [m]);
+      const next = Object.assign({}, eq, back ? { Estado: d.destino, Responsable: '', Correo: '' } : { Estado: 'Entregado', Responsable: d.Persona, Correo: d.Correo }, { Actualizado: m.Fecha }); delete next._n;
+      if (d.Observaciones) next.Historial = [eq.Historial, `${D.nice(m.Fecha)} · ${tipo} (${d.Persona}): ${d.Observaciones}`].filter(Boolean).join('\n');
+      await update('Equipos', next); await load(); render();
+      return { m, want, r };
+  }
+  // ───── modo rápido: buscar el equipo y resolver con un clic
+  const people = () => { const m = new Map(); for (const x of [...S.data.Movimientos, ...S.data.Equipos.map((q) => ({ Persona: q.Responsable, Correo: q.Correo }))]) if (x.Persona && (!m.has(x.Persona) || x.Correo)) m.set(x.Persona, x.Correo || m.get(x.Persona) || ''); return m; };
+  const fastFind = (q) => { const n = D.norm(q); if (n.length < 2) return []; return S.data.Equipos.filter((x) => x.Estado !== 'De baja' && D.norm(Object.keys(x).filter((k) => k !== 'Historial' && k !== '_n').map((k) => x[k]).join(' ')).includes(n)).sort((a, b) => a.Nombre.localeCompare(b.Nombre, 'es', { numeric: true })); };
+  function fastShow() {
+    const box = $('#fast-out'), q = $('#fast'); if (!box || !q) return; const all = fastFind(q.value), list = all.slice(0, 6);
+    box.innerHTML = D.norm(q.value).length < 2 ? '<div class="text-secondary small">Escribí al menos dos letras o números. Si el equipo está entregado te ofrece <b>recibirlo</b>; si no, <b>entregarlo</b>.</div>'
+      : !list.length ? '<div class="text-secondary">No hay ningún equipo con eso. Revisá cómo está escrito o agregalo en «Equipos».</div>'
+      : list.map((x) => (x.Estado === 'Entregado'
+        ? `<div class="it-fast"><div class="me-auto"><b>${e(x.Nombre)}</b><div class="text-secondary small">Lo tiene ${e(x.Responsable || 'alguien')}${x.Correo ? ' · ' + e(x.Correo) : ''}</div></div><button class="btn btn-primary" data-act="fast-in" data-id="${e(x.ID)}"><i class="ti ti-arrow-down-left me-1"></i>Recibir</button></div>`
+        : `<form class="it-fast" data-fast="${e(x.ID)}"><div class="me-auto"><b>${e(x.Nombre)}</b><div class="text-secondary small">${e(x.Estado || 'Disponible')}${x['Salón'] ? ' · salón ' + e(x['Salón']) : ''}</div></div>
+          <input class="form-control" name="per" list="fast-people" required maxlength="120" placeholder="¿A quién?" aria-label="A quién se entrega ${e(x.Nombre)}"><input class="form-control" type="email" name="mail" maxlength="200" placeholder="su correo (opcional)" aria-label="Correo">
+          <button class="btn btn-primary"><i class="ti ti-arrow-up-right me-1"></i>Entregar</button></form>`)).join('') + (all.length > list.length ? `<div class="text-secondary small mt-1">Hay ${all.length - list.length} más: escribí algo más para afinar.</div>` : '');
+  }
+  function fast(tipo, id, per, mail, btn) {
+    const eq = S.data.Equipos.find((x) => x.ID === id); if (!eq) return;
+    return run(async () => {
+      if (mail && !D.MAIL.test(mail)) throw fail('Revisá el correo: no parece una dirección válida.', 'form');
+      const { m, want } = await registrar(tipo, eq, { Persona: per, Correo: mail, Documento: '', Accesorios: '', 'Estado del equipo': '', Observaciones: '', 'Año': '', mail: 'on', destino: 'Guardado' });
+      toast(`${tipo === 'Entrega' ? 'Entregado' : 'Recibido'}: ${eq.Nombre}${tipo === 'Entrega' ? ' → ' + per : ''}. Comprobante ${D.receiptNo(m)}${m.Aviso === 'Enviado' ? ', enviado por correo.' : want ? '. El correo no se pudo enviar: imprimilo desde el registro de abajo.' : '.'}`, want && m.Aviso !== 'Enviado');
+      const q = $('#fast'); if (q) q.focus();
+    }, btn);
+  }
+
   function movimiento(tipo, id) {
     const back = tipo === 'Devolución', list = S.data.Equipos.filter((x) => x.Estado !== 'De baja' && (back || x.Estado !== 'Entregado')).sort((a, b) => a.Nombre.localeCompare(b.Nombre, 'es', { numeric: true }));
     if (!list.length) return toast(back ? 'Todavía no hay equipos cargados. Agregalos en «Equipos».' : 'No hay equipos disponibles para entregar. Agregalos en «Equipos».', true);
@@ -185,15 +226,7 @@
     $('#mform').onsubmit = (ev) => { ev.preventDefault(); run(async () => {
       const d = formData(), eq = list.find((x) => x.ID === d.eq); if (!eq) throw fail('Elegí el equipo.', 'form');
       if (d.Correo && !D.MAIL.test(d.Correo)) throw fail('Revisá el correo: no parece una dirección válida.', 'form');
-      const m = { ID: D.uid('m'), Fecha: D.stamp(), Tipo: tipo, EquipoID: eq.ID, Equipo: eq.Nombre, Persona: d.Persona, Correo: d.Correo, Documento: d.Documento || '', Accesorios: d.Accesorios, 'Estado del equipo': d['Estado del equipo'], Observaciones: d.Observaciones, 'Registró': S.me, Aviso: '', 'Año': /^\d{4}$/.test(d['Año']) ? d['Año'] : year };
-      const want = d.mail === 'on' && d.Correo, r = D.receipt(m, S.name);
-      // El permiso de Gmail se pide primero, mientras el clic todavía vale para abrir la ventana de Google.
-      let can = false; if (want) { try { await token(MAILSCOPE); can = true; } catch { can = false; } }
-      if (can) { try { await sendMail(d.Correo, r.subject, r.text); m.Aviso = 'Enviado'; } catch { m.Aviso = 'No se pudo enviar'; } } else m.Aviso = want ? 'No se pudo enviar' : 'Sin correo';
-      await append('Movimientos', [m]);
-      const next = Object.assign({}, eq, back ? { Estado: d.destino, Responsable: '', Correo: '' } : { Estado: 'Entregado', Responsable: d.Persona, Correo: d.Correo }, { Actualizado: m.Fecha }); delete next._n;
-      if (d.Observaciones) next.Historial = [eq.Historial, `${D.nice(m.Fecha)} · ${tipo} (${d.Persona}): ${d.Observaciones}`].filter(Boolean).join('\n');
-      await update('Equipos', next); await load(); render();
+      const { m, want, r } = await registrar(tipo, eq, d);
       const href = 'mailto:' + encodeURIComponent(d.Correo).replace(/%40/g, '@') + '?subject=' + encodeURIComponent(r.subject) + '&body=' + encodeURIComponent(r.text);
       modal(back ? 'Devolución registrada' : 'Entrega registrada', `<div class="text-center py-2"><i class="ti ti-circle-check it-ok"></i><p class="h3 mt-2">${e(eq.Nombre)}</p><p>Comprobante <b>${e(D.receiptNo(m))}</b></p>
         ${m.Aviso === 'Enviado' ? `<p class="text-success">El comprobante se envió a ${e(d.Correo)}.</p>` : want ? `<p class="text-danger">No pudimos enviar el correo desde tu cuenta.</p><a class="btn" href="${e(href)}">Abrir el correo para enviarlo a mano</a>` : '<p class="text-secondary">No se envió correo.</p>'}</div>`,
@@ -229,6 +262,7 @@
     const a = ev.target.closest('[data-act]');
     if (a) { const act = a.dataset.act, id = a.dataset.id;
       if (act === 'salir') { for (const k of Object.keys(tokens)) { try { google.accounts.oauth2.revoke(tokens[k].value); } catch { /* da igual */ } delete tokens[k]; } S.me = ''; return entrada(); }
+      if (act === 'fast-in') { const x = S.data.Equipos.find((q) => q.ID === id); return x && fast('Devolución', id, x.Responsable || 'Sin anotar', x.Correo || '', a); }
       if (act === 'entregar') return movimiento('Entrega', id); if (act === 'recibir') return movimiento('Devolución', id);
       if (act === 'ip') return ipFija(id); if (act === 'ip-auto') { const sc = D.dhcpScript(); return G.download(sc.name, sc.text, 'application/x-bat'); } if (act === 'acta') return acta(id); if (act === 'imprimir') return window.print(); if (act === 'importar') return importar(a);
       if (act === 'nuevo') return editar(S.tab); if (act === 'nueva-incidencia') { location.hash = '#/Incidencias'; S.tab = 'Incidencias'; render(); return editar('Incidencias'); }
@@ -237,8 +271,10 @@
       return; }
     const row = ev.target.closest('.it-row'); if (row) editar(S.tab, S.data[S.tab].find((o) => o.ID === row.dataset.id));
   });
-  document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') closeModal(); if (ev.key === 'Enter' && ev.target.classList && ev.target.classList.contains('it-row')) ev.target.click(); });
-  document.addEventListener('input', (ev) => { if (ev.target.id !== 'q') return; S.q = ev.target.value; render(); const q = $('#q'); q.focus(); q.setSelectionRange(q.value.length, q.value.length); });
+  document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') closeModal(); if (ev.key === 'Enter' && ev.target.classList && ev.target.classList.contains('it-row')) ev.target.click();
+    if (ev.key === 'Enter' && ev.target.id === 'fast') { const one = document.querySelectorAll('#fast-out .it-fast'); if (one.length === 1) { const i = one[0].querySelector('input[name=per]'); if (i) i.focus(); else one[0].querySelector('button').click(); } } });
+  document.addEventListener('submit', (ev) => { const f = ev.target.closest('form[data-fast]'); if (!f) return; ev.preventDefault(); fast('Entrega', f.dataset.fast, f.elements.per.value.trim(), f.elements.mail.value.trim(), f.querySelector('button')); });
+  document.addEventListener('input', (ev) => { if (ev.target.id === 'fast') return fastShow(); if (ev.target.name === 'per' && ev.target.form && ev.target.form.dataset.fast) { const c = people().get(ev.target.value.trim()); if (c && !ev.target.form.elements.mail.value) ev.target.form.elements.mail.value = c; return; } if (ev.target.id !== 'q') return; S.q = ev.target.value; render(); const q = $('#q'); q.focus(); q.setSelectionRange(q.value.length, q.value.length); });
   document.addEventListener('change', (ev) => { if (ev.target.id === 'year') { S.year = ev.target.value; return render(); } const k = ev.target.dataset && ev.target.dataset.filter; if (!k) return; (S.f[S.tab] = S.f[S.tab] || {})[k] = ev.target.value; render(); });
   window.addEventListener('hashchange', () => { if (!S.me) return; S.tab = decodeURIComponent(location.hash.replace(/^#\/?/, '')) || 'inicio'; S.q = ''; closeModal(); render(); });
 
