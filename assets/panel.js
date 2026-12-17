@@ -92,7 +92,8 @@
   const NAV = [[null, null, 'Formularios y turnos'], ['', 'folders', 'Proyectos'], [null, null, 'Sistemas'], ['@lab'], ['@inv'], [null, null, 'Secretaría'], ['>../secretaria/horarios/', 'calendar-time', 'Horarios'], ['>../secretaria/ape/', 'calendar-time', 'Calendario de APE'],
     [null, null, 'Institución'], ['i', 'building', 'Datos y enlaces'], ['i/miembros', 'users', 'Miembros y roles'], ['i/modulos', 'apps', 'Módulos'], ['i/migrar', 'file-import', 'Exportar e importar'], [null, null, 'Cuenta'], ['conector', 'plug', 'Conector']];
   // Los sistemas se abren aparte (pestaña nueva). Hasta que haya institución y conector, llevan a configurarlos.
-  let space = null, spaceAsked = false;
+  let space = null, spaceAsked = false, its = null;
+  async function loadIt() { if (its || !G.auth.user) return; its = await G.itSpaces(G.auth.user.emailAddress); if (its.length) renderNav(); }
   async function loadSpace() { try { const [d, id] = await Promise.all([dep(), D.instId()]); space = d && id ? { d, id } : null; } catch { space = null; } renderNav(); }
   function renderNav() {
     const here = location.hash.replace(/^#\/?/, '').replace(/\/$/, ''), top = here.split('/')[0];
@@ -102,7 +103,9 @@
     $('#side-nav').innerHTML = NAV.map(([path, icon, label]) => (path == null ? `<li class="nav-section">${label}</li>` : path.charAt(0) === '@' ? sysLink(path.slice(1))
       : path.charAt(0) === '>' ? `<li class="nav-item"><a class="nav-link" href="${path.slice(1)}" target="_blank" rel="noopener" title="Se abre en una pestaña nueva"><span class="nav-link-icon"><i class="ti ti-${icon}"></i></span><span class="nav-link-title">${label}</span><i class="ti ti-external-link ms-auto text-secondary small"></i></a></li>`
       : `<li class="nav-item"><a class="nav-link ${active(path) ? 'active' : ''}" href="#/${path}" ${active(path) ? 'aria-current="page"' : ''}><span class="nav-link-icon"><i class="ti ti-${icon}"></i></span><span class="nav-link-title">${label}</span></a></li>`)).join('');
-    $('#side-menu').classList.remove('show');
+    const sec = [...$$('#side-nav .nav-section')].find((x) => x.textContent === 'Secretaría');
+    if (sec && its) sec.insertAdjacentHTML('beforebegin', its.map((x) => `<li class="nav-item"><a class="nav-link" data-it="${e(x.slug)}" href="${e(x.url)}" target="_blank" rel="noopener" title="Inventarios, entregas y red. Se abre en una pestaña nueva"><span class="nav-link-icon"><i class="ti ti-device-desktop"></i></span><span class="nav-link-title">IT · ${e(x.name)}</span><i class="ti ti-external-link ms-auto text-secondary small"></i></a></li>`).join(''));
+    $('#side-menu').classList.remove('show'); loadIt();
   }
   function renderUser() {
     const u = G.auth.user, on = G.auth.connected();

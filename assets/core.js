@@ -176,5 +176,15 @@
     if (!j.ok) throw Object.assign(new Error(j.error || 'No pudimos completar la operación.'), { fields: j.fields || null, code: j.code || null });
     return j;
   };
+  /** Instituciones donde este correo está habilitado para IT (se compara la huella del correo, no el correo). */
+  G.itSpaces = async (email) => {
+    try {
+      const mail = String(email || '').trim().toLowerCase(); if (!mail) return [];
+      const list = await (await fetch(new URL('../instituciones.json', location.href), { cache: 'no-store' })).json();
+      const hash = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(mail)))).map((x) => x.toString(16).padStart(2, '0')).join('');
+      return Object.keys(list).filter((k) => /^[a-z0-9-]+$/.test(k) && list[k] && list[k].it && Array.isArray(list[k].it.miembros) && list[k].it.miembros.includes(hash))
+        .map((k) => ({ slug: k, name: String(list[k].it.nombre || k), url: new URL(`../e/it/?k=${k}`, location.href).href }));
+    } catch { return []; }
+  };
   G.publicUrl = (dep, id) => new URL(`../r/?d=${dep}&m=${id}`, location.href).href;
 })();

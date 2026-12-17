@@ -153,7 +153,9 @@
     document.body.classList.add('anon'); document.title = S.inst.name + ' · Gestionado'; userBox();
     view.innerHTML = `<div class="container py-5" style="max-width:52rem"><div class="text-center mb-4"><div class="page-pretitle mb-1">Espacio de trabajo</div><h1 class="h1">${e(S.inst.name)}</h1><p class="text-secondary">Elegí qué querés abrir.</p></div>
       <div class="row row-cards justify-content-center">${avail.map((s) => `<div class="col-md-6"><a class="card card-link h-100 text-reset text-decoration-none" data-sys="${s}" href="${e(sysUrl(s))}"><div class="card-body text-center py-5">
-        <span class="avatar avatar-xl bg-primary-lt mb-3"><i class="ti ti-${G.SYSTEMS[s].icon} fs-1"></i></span><h2 class="h2 mb-2">${G.SYSTEMS[s].label}</h2><p class="text-secondary mb-0">${G.SYSTEMS[s].text}</p></div></a></div>`).join('')}</div></div>`;
+        <span class="avatar avatar-xl bg-primary-lt mb-3"><i class="ti ti-${G.SYSTEMS[s].icon} fs-1"></i></span><h2 class="h2 mb-2">${G.SYSTEMS[s].label}</h2><p class="text-secondary mb-0">${G.SYSTEMS[s].text}</p></div></a></div>`).join('')}
+        ${itHere().map((x) => `<div class="col-md-6"><a class="card card-link h-100 text-reset text-decoration-none" data-it="${e(x.slug)}" href="${e(x.url)}"><div class="card-body text-center py-5">
+        <span class="avatar avatar-xl bg-primary-lt mb-3"><i class="ti ti-device-desktop fs-1"></i></span><h2 class="h2 mb-2">IT</h2><p class="text-secondary mb-0">Inventarios de equipos, entregas y devoluciones, red y salones.</p></div></a></div>`).join('')}</div></div>`;
   }
   function chrome() {
     document.body.classList.remove('anon'); document.title = `${G.SYSTEMS[sys].label} · ${S.inst.name}`;
@@ -164,6 +166,7 @@
     $('#side-nav').innerHTML = nav().map(([p, icon, label]) => `<li class="nav-item"><a class="nav-link ${p === here ? 'active' : ''}" href="#/${p}" ${p === here ? 'aria-current="page"' : ''}><span class="nav-link-icon"><i class="ti ti-${icon}"></i></span><span class="nav-link-title">${label}</span></a></li>`).join('');
     const others = systems().filter((x) => x !== sys);
     $('#side-nav').insertAdjacentHTML('beforeend', others.length ? `<li class="nav-section">Otros sistemas</li>${others.map((x) => `<li class="nav-item"><a class="nav-link" data-sys="${x}" href="${e(sysUrl(x))}"><span class="nav-link-icon"><i class="ti ti-${G.SYSTEMS[x].icon}"></i></span><span class="nav-link-title">${G.SYSTEMS[x].label}</span></a></li>`).join('')}` : '');
+    $('#side-nav').insertAdjacentHTML('beforeend', itHere().map((x) => `<li class="nav-item"><a class="nav-link" data-it="${e(x.slug)}" href="${e(x.url)}"><span class="nav-link-icon"><i class="ti ti-device-desktop"></i></span><span class="nav-link-title">IT</span></a></li>`).join(''));
     $('#side-menu').classList.remove('show'); userBox();
   }
   const VIEWS = {};
@@ -173,7 +176,7 @@
     if (!lab) return message('lock', 'warning', 'Todavía no tenés laboratorios asignados', 'Pedile a quien administra la institución que te asigne al menos uno.');
     const avail = systems();
     if (!avail.length) return message('apps-off', 'secondary', 'No hay módulos habilitados', 'La institución todavía no habilitó ninguna función para tu rol.');
-    if (!avail.includes(sys)) { if (avail.length === 1 && !sys) sys = avail[0]; else return viewHome(avail); }
+    if (!avail.includes(sys)) { if (avail.length === 1 && !sys && !itHere().length) sys = avail[0]; else return viewHome(avail); }
     const items = nav();
     const parts = location.hash.replace(/^#\/?/, '').split('/').filter(Boolean), name = parts[0] || items[0][0];
     if (!items.some((x) => x[0] === name)) { location.hash = '#/' + items[0][0]; return; }
@@ -438,7 +441,10 @@
   };
 
   // ---------- arranque ----------
-  function start() { lab = localStorage.getItem(key() + ':lab') || ''; route(); }
+  // Quien además está habilitado para IT ve el acceso desde acá.
+  let its = null;
+  const itHere = () => (its || []).filter((x) => x.slug === (new URLSearchParams(location.search).get('k') || '').toLowerCase());
+  function start() { lab = localStorage.getItem(key() + ':lab') || ''; route(); if (!its && S && S.me) G.itSpaces(S.me.email).then((r) => { its = r; if (itHere().length) route(); }); }
   const sysOf = () => ({ inv: 'inv', inventario: 'inv', lab: 'lab', laboratorio: 'lab' })[(new URLSearchParams(location.search).get('s') || '').toLowerCase()] || '';
   // Modo directo: la sesión vive en la pestaña, así que se cambia de sistema sin recargar la página.
   document.addEventListener('click', (ev) => {
