@@ -56,3 +56,11 @@ test('script de IP fija: una computadora, solo ASCII y con los datos validados',
   assert.equal(D.ipv4('10.0.0.5; calc'), ''); assert.equal(D.mac('zz'), '');
   const d = D.dhcpScript(); assert.match(d.text, /-Dhcp Enabled/); assert.ok(/^[\x09\x0a\x0d\x20-\x7e]*$/.test(d.text));
 });
+test('equipos por salón: agrupa, cuenta guardados y cargadores, y no usa el grupo', () => {
+  const E = (Nombre, salon, Estado, Cargador) => ({ ID: Nombre, Nombre, 'Salón': salon, Estado, Cargador });
+  const r = D.rooms([E('B', '10', 'Guardado', 'Sí'), E('A', '10', 'En el salón', 'No'), E('C', '2', 'Entregado', ''), E('D', '', 'Guardado', 'En el salón'), E('Z', '10', 'De baja', '')]);
+  assert.deepEqual(r.map((x) => x.room), ['2', '10', '']); assert.deepEqual(r[1].items.map((x) => x.Nombre), ['A', 'B']);
+  assert.deepEqual([r[1].total, r[1].stored, r[1].inRoom, r[1].other, r[1].noCharger, r[1].unknown], [2, 1, 1, 0, 1, 0]); assert.equal(r[0].other, 1); assert.equal(r[0].unknown, 1);
+  assert.equal(D.charger('si'), 'si'); assert.equal(D.charger('En el salón'), 'si'); assert.equal(D.charger('No tiene'), 'no'); assert.equal(D.charger('Falta'), 'no'); assert.equal(D.charger(' '), '');
+  assert.ok(D.TABLES.Equipos.cols.find((c) => c.k === 'Grupo').hide); assert.ok(D.keys('Equipos').includes('Grupo'));
+});

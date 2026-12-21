@@ -6,9 +6,9 @@
   const NIVELES = ['Inicial', 'Primaria', 'Secundaria', 'Gestión', 'Otro'];
   /** Las pestañas de la base. El orden de `cols` es el orden de las columnas en la hoja. */
   const TABLES = {
-    Equipos: { title: 'Equipos', one: 'equipo', icon: 'device-laptop', intro: 'Todas las computadoras y dispositivos: dónde están, quién los tiene y en qué estado.',
-      cols: [{ k: 'ID' }, { k: 'Tipo', opt: ['Computadora Ceibal', 'Computadora de gestión', 'Tablet', 'Proyector', 'Otro'] }, { k: 'Nombre', req: true, hint: 'Cómo lo reconocen: «Ceibal 7°1», «Recepción».' }, { k: 'Nivel', opt: NIVELES }, { k: 'Salón' }, { k: 'Grupo' }, { k: 'Ubicación' },
-        { k: 'Estado', opt: ESTADOS }, { k: 'Cargador' }, { k: 'Responsable' }, { k: 'Correo', type: 'email' }, { k: 'Marca y modelo' }, { k: 'Serie' }, { k: 'IP' }, { k: 'MAC' }, { k: 'AnyDesk' }, { k: 'HDMI', long: true }, { k: 'Historial', long: true }, { k: 'Notas', long: true }, { k: 'Actualizado', auto: true }],
+    Equipos: { title: 'Equipos', one: 'equipo', icon: 'device-laptop', intro: 'Todas las computadoras y dispositivos: en qué salón están, quién los tiene y en qué estado.',
+      cols: [{ k: 'ID' }, { k: 'Tipo', opt: ['Computadora Ceibal', 'Computadora de gestión', 'Tablet', 'Proyector', 'Otro'] }, { k: 'Nombre', req: true, hint: 'Cómo lo reconocen: «Ceibal 7°1», «Recepción».' }, { k: 'Nivel', opt: NIVELES }, { k: 'Salón', hint: 'El salón donde está la computadora. Es lo que se usa para controlarlas.' }, { k: 'Grupo', hide: true }, { k: 'Ubicación' },
+        { k: 'Estado', opt: ESTADOS }, { k: 'Cargador', opt: ['Sí', 'No'] }, { k: 'Responsable' }, { k: 'Correo', type: 'email' }, { k: 'Marca y modelo' }, { k: 'Serie' }, { k: 'IP' }, { k: 'MAC' }, { k: 'AnyDesk' }, { k: 'HDMI', long: true }, { k: 'Historial', long: true }, { k: 'Notas', long: true }, { k: 'Actualizado', auto: true }],
       list: ['Nombre', 'Nivel', 'Salón', 'Estado', 'Responsable'], filters: ['Nivel', 'Estado', 'Tipo'] },
     Movimientos: { title: 'Entregas y devoluciones', one: 'movimiento', icon: 'arrows-exchange', intro: '',
       cols: [{ k: 'ID' }, { k: 'Fecha' }, { k: 'Tipo' }, { k: 'EquipoID' }, { k: 'Equipo' }, { k: 'Persona' }, { k: 'Correo' }, { k: 'Documento' }, { k: 'Accesorios' }, { k: 'Estado del equipo' }, { k: 'Observaciones' }, { k: 'Registró' }, { k: 'Aviso' }, { k: 'Año' }], list: [], filters: [] },
@@ -59,7 +59,7 @@
   function importAll(src, now) {
     const out = { Equipos: [], Red: [], Salones: [], Cuentas: [] }, when = now || stamp(), g = (k, i) => (src[k] && src[k][i]) || [];
     for (const r of body(g('distribucion', 0))) { if (!cell(r, 0)) continue;
-      out.Equipos.push({ ID: uid('e'), Tipo: 'Computadora Ceibal', Nombre: 'Ceibal ' + cell(r, 0), Nivel: 'Primaria', 'Salón': cell(r, 3), Grupo: cell(r, 0), 'Ubicación': cell(r, 8), Estado: estado(cell(r, 5)), Cargador: cell(r, 4), Responsable: [cell(r, 1), cell(r, 2)].filter(Boolean).join(' / '), HDMI: cell(r, 7), Historial: cell(r, 6), Actualizado: when }); }
+      out.Equipos.push({ ID: uid('e'), Tipo: 'Computadora Ceibal', Nombre: cell(r, 3) ? 'Ceibal salón ' + cell(r, 3) : 'Ceibal ' + cell(r, 0), Nivel: 'Primaria', 'Salón': cell(r, 3), Grupo: cell(r, 0), 'Ubicación': cell(r, 8), Estado: estado(cell(r, 5)), Cargador: cell(r, 4), Responsable: [cell(r, 1), cell(r, 2)].filter(Boolean).join(' / '), HDMI: cell(r, 7), Historial: cell(r, 6), Actualizado: when }); }
     let place = '';
     for (const r of body(g('distribucion', 1))) { place = cell(r, 0) || place; if (!cell(r, 1) && !cell(r, 2)) continue;
       out.Equipos.push({ ID: uid('e'), Tipo: 'Computadora Ceibal', Nombre: 'Ceibal salón ' + (cell(r, 2) || cell(r, 1)), Nivel: 'Secundaria', 'Salón': cell(r, 2), Grupo: cell(r, 1), 'Ubicación': place, Estado: estado(cell(r, 3)), Cargador: cell(r, 4), HDMI: cell(r, 6), Historial: cell(r, 5), Actualizado: when }); }
@@ -192,5 +192,19 @@
       '} catch { Write-Host ("No se pudo completar: " + $_) -ForegroundColor Red }'])) };
   }
 
-  return { TABLES, ESTADOS, SOURCES, TERMS, keys, range, letter, safe, txt, toRow, fromRows, stamp, nice, uid, norm, MAIL, importAll, yearOf, yearRows, ipv4, mac, network, ipScript, dhcpScript, receipt, receiptNo, mime };
+  /** ¿Tiene cargador? 'si', 'no' o '' (sin anotar). Acepta lo que venía escrito en las planillas viejas. */
+  function charger(v) { const n = norm(v); return !n ? '' : /^(no|sin|falta|perdido|roto)\b/.test(n) ? 'no' : 'si'; }
+  /** Los equipos agrupados por salón, con la cuenta de guardados y de cargadores. Los dados de baja no cuentan. */
+  function rooms(equipos) {
+    const m = new Map();
+    for (const x of equipos) { if (x.Estado === 'De baja') continue; const k = txt(x['Salón']).trim(); if (!m.has(k)) m.set(k, { room: k, items: [] }); m.get(k).items.push(x); }
+    const out = [...m.values()].sort((a, b) => (a.room === '') - (b.room === '') || a.room.localeCompare(b.room, 'es', { numeric: true }));
+    for (const r of out) {
+      r.items.sort((a, b) => a.Nombre.localeCompare(b.Nombre, 'es', { numeric: true }));
+      r.total = r.items.length; r.stored = r.items.filter((x) => x.Estado === 'Guardado').length; r.inRoom = r.items.filter((x) => x.Estado === 'En el salón').length;
+      r.other = r.total - r.stored - r.inRoom; r.noCharger = r.items.filter((x) => charger(x.Cargador) === 'no').length; r.unknown = r.items.filter((x) => charger(x.Cargador) === '').length;
+    }
+    return out;
+  }
+  return { charger, rooms, TABLES, ESTADOS, SOURCES, TERMS, keys, range, letter, safe, txt, toRow, fromRows, stamp, nice, uid, norm, MAIL, importAll, yearOf, yearRows, ipv4, mac, network, ipScript, dhcpScript, receipt, receiptNo, mime };
 });

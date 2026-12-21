@@ -48,6 +48,13 @@
     try { await put(); } catch (err) { if (err.code !== 'api') throw err; await api('POST', SHEETS + S.cfg.hoja + ':batchUpdate', { requests: [{ addSheet: { properties: { title: 'Config' } } }] }); await put(); }
     S.net = n;
   }
+  /** Escribe varias filas de una vez (control por salón). Ubica cada fila por su ID justo antes. */
+  async function updateMany(t, list) {
+    if (!list.length) return;
+    const col = (await batchGet(S.cfg.hoja, [`${t}!A1:A5000`]))[0], at = new Map(col.map((r, n) => [D.txt(r[0]).trim(), n + 1]));
+    const data = list.map((o) => { const n = at.get(o.ID); if (!n || n < 2) throw fail('Algún equipo ya no está en la planilla. Actualizá la página y probá de nuevo.', 'gone'); return { range: D.range(t, n), values: [D.toRow(t, o)] }; });
+    await api('POST', SHEETS + S.cfg.hoja + '/values:batchUpdate', { valueInputOption: 'RAW', data });
+  }
   async function append(t, list) {
     if (!list.length) return;
     await api('POST', SHEETS + S.cfg.hoja + '/values/' + encodeURIComponent(D.range(t)) + ':append?valueInputOption=RAW&insertDataOption=INSERT_ROWS', { values: list.map((o) => D.toRow(t, o)) });
@@ -84,7 +91,7 @@
     view.innerHTML = `<div class="container-xl py-3"><div class="d-flex flex-wrap align-items-center gap-2 mb-3 d-print-none"><div class="me-auto"><div class="page-pretitle">${e(S.name)}</div><h1 class="page-title">IT</h1></div><span class="text-secondary small">${e(S.me)}</span><button class="btn btn-sm" data-act="salir">Salir</button></div>
       <ul class="nav nav-pills mb-3 d-print-none it-nav">${NAV.map(([k, i, t]) => `<li class="nav-item"><a class="nav-link ${S.tab === k ? 'active' : ''}" href="#/${k}" ${S.tab === k ? 'aria-current="page"' : ''}><i class="ti ti-${i} me-1"></i>${t}</a></li>`).join('')}</ul>${inner}</div><div id="acta" class="d-none d-print-block"></div>`;
   }
-  function render() { if (S.tab === 'inicio') return vInicio(); if (S.tab === 'entregas') return vEntregas(); if (D.TABLES[S.tab]) return vTabla(S.tab); S.tab = 'inicio'; vInicio(); }
+  function render() { if (S.tab === 'inicio') return vInicio(); if (S.tab === 'entregas') return vEntregas(); if (S.tab === 'Equipos' && S.modo !== 'lista') return vSalon(); if (D.TABLES[S.tab]) return vTabla(S.tab); S.tab = 'inicio'; vInicio(); }
   const count = (t, fn) => S.data[t].filter(fn).length;
   const emptyBase = () => ['Equipos', 'Red', 'Salones', 'Cuentas'].every((t) => !S.data[t].length);
 
@@ -98,11 +105,40 @@
       <p class="text-secondary small">Los datos están en una hoja de cálculo de la institución: <a href="https://docs.google.com/spreadsheets/d/${e(S.cfg.hoja)}/edit" target="_blank" rel="noopener">abrir la base</a>${S.cfg.carpeta ? ` · <a href="https://drive.google.com/drive/folders/${e(S.cfg.carpeta)}" target="_blank" rel="noopener">carpeta de IT</a>` : ''}.</p>`);
   }
 
+  // ───── Equipos por salón: ver un salón y tildar rápido qué está guardado y qué tiene cargador
+  const modos = () => `<div class="btn-group mb-3 d-print-none" role="group" aria-label="Cómo ver los equipos"><button class="btn ${S.modo !== 'lista' ? 'btn-primary' : ''}" data-act="modo" data-id="salon"><i class="ti ti-door me-1"></i>Por salón</button><button class="btn ${S.modo === 'lista' ? 'btn-primary' : ''}" data-act="modo" data-id="lista"><i class="ti ti-list me-1"></i>Lista completa</button></div>`;
+  const pend = () => (S.pend = S.pend || {});
+  const now = (x) => Object.assign({}, x, pend()[x.ID] || {});
+  function stage(x, change) { const p = Object.assign({}, pend()[x.ID] || {}, change); for (const k of Object.keys(p)) if (p[k] === x[k]) delete p[k]; if (Object.keys(p).length) pend()[x.ID] = p; else delete pend()[x.ID]; }
+  function vSalon() {
+    const rooms = D.rooms(S.data.Equipos.map(now)), names = rooms.map((r) => r.room), n = Object.keys(pend()).length;
+    if (S.salon != null && !names.includes(S.salon)) S.salon = null;
+    const R = S.salon == null ? null : rooms.find((r) => r.room === S.salon), label = (r) => (r.room ? 'Salón ' + r.room : 'Sin salón');
+    const sum = (r) => [r.stored ? r.stored + (r.stored === 1 ? ' guardada' : ' guardadas') : '', r.inRoom ? r.inRoom + ' en el salón' : '', r.other ? r.other + ' en otro estado' : ''].filter(Boolean).join(' · ');
+    const seg = (id, k, v, text, on, cls) => `<button type="button" class="btn btn-sm ${on ? cls : ''}" data-act="tick" data-id="${e(id)}" data-k="${k}" data-v="${e(v)}" aria-pressed="${on}">${text}</button>`;
+    const row = (x) => { const c = D.charger(x.Cargador), fixed = !['Guardado', 'En el salón'].includes(x.Estado), ch = pend()[x.ID];
+      return `<tr class="${ch ? 'it-pend' : ''}"><td><button type="button" class="btn btn-link p-0 fw-medium text-start" data-act="abrir" data-id="${e(x.ID)}" title="Abrir la ficha completa">${e(x.Nombre)}</button>${x.Serie ? `<div class="text-secondary small">${e(x.Serie)}</div>` : ''}</td>
+        <td>${fixed ? `${badge(x.Estado)}${x.Responsable ? `<div class="text-secondary small">${e(x.Responsable)}</div>` : ''}` : `<div class="btn-group">${seg(x.ID, 'Estado', 'Guardado', 'Guardada', x.Estado === 'Guardado', 'btn-success')}${seg(x.ID, 'Estado', 'En el salón', 'En el salón', x.Estado === 'En el salón', 'btn-primary')}</div>`}</td>
+        <td><div class="btn-group">${seg(x.ID, 'Cargador', 'Sí', 'Con cargador', c === 'si', 'btn-success')}${seg(x.ID, 'Cargador', 'No', 'Sin cargador', c === 'no', 'btn-danger')}</div>${c === '' ? '<div class="text-secondary small">sin anotar</div>' : ''}</td></tr>`; };
+    shell(`${modos()}<p class="text-secondary">Elegí un salón y tildá cómo está cada computadora. Los cambios se guardan todos juntos con «Guardar».</p>
+      <div class="it-rooms mb-3 d-print-none">${rooms.map((r) => `<button type="button" class="it-room ${R === r ? 'on' : ''}" data-act="salon" data-id="${e(r.room)}"><b>${e(label(r))}</b><span>${r.total} ${r.total === 1 ? 'equipo' : 'equipos'}</span><span class="small">${e(sum(r))}</span>${r.noCharger ? `<span class="badge bg-red-lt">${r.noCharger} sin cargador</span>` : ''}${r.unknown ? `<span class="badge bg-secondary-lt">${r.unknown} sin anotar</span>` : ''}</button>`).join('') || '<div class="text-secondary">Todavía no hay equipos. Agregalos desde «Lista completa».</div>'}</div>
+      ${R ? `<div class="card"><div class="card-header flex-wrap gap-2"><h3 class="card-title me-auto">${e(label(R))} <span class="text-secondary fw-normal">· ${R.total} ${R.total === 1 ? 'equipo' : 'equipos'}</span></h3>
+          <span class="text-secondary small d-print-none">Marcar todas:</span><div class="btn-group d-print-none"><button class="btn btn-sm" data-act="todos" data-k="Estado" data-v="Guardado">Guardadas</button><button class="btn btn-sm" data-act="todos" data-k="Estado" data-v="En el salón">En el salón</button></div>
+          <div class="btn-group d-print-none"><button class="btn btn-sm" data-act="todos" data-k="Cargador" data-v="Sí">Con cargador</button><button class="btn btn-sm" data-act="todos" data-k="Cargador" data-v="No">Sin cargador</button></div></div>
+        <div class="table-responsive"><table class="table table-vcenter card-table"><thead><tr><th>Equipo</th><th>¿Dónde está?</th><th>Cargador</th></tr></thead><tbody>${R.items.map(row).join('')}</tbody></table></div>
+        <div class="card-footer text-secondary small">${e(sum(R))}${R.noCharger ? ' · ' + R.noCharger + ' sin cargador' : ''}${R.unknown ? ' · ' + R.unknown + ' con el cargador sin anotar' : ''}. «Marcar todas» no toca las entregadas ni las que están en reparación.</div></div>` : rooms.length ? '<div class="text-secondary">Tocá un salón para ver sus computadoras.</div>' : ''}
+      ${n ? `<div class="it-save d-print-none"><span><b>${n}</b> ${n === 1 ? 'equipo con cambios' : 'equipos con cambios'} sin guardar</span><button class="btn" data-act="descartar">Descartar</button><button class="btn btn-primary" data-act="guardar-salon"><i class="ti ti-device-floppy me-1"></i>Guardar</button></div>` : ''}`);
+  }
+  async function guardarSalon() {
+    const list = S.data.Equipos.filter((x) => pend()[x.ID]).map((x) => { const o = Object.assign({}, x, pend()[x.ID], { Actualizado: D.stamp() }); delete o._n; return o; });
+    await updateMany('Equipos', list); S.pend = {}; await load(); render(); toast(list.length === 1 ? 'Guardado: 1 equipo.' : `Guardado: ${list.length} equipos.`);
+  }
+
   function vTabla(t) {
     const T = D.TABLES[t], q = D.norm(S.q), f = S.f[t] || {};
     const rows = S.data[t].filter((o) => (!q || D.norm(Object.values(o).join(' ')).includes(q)) && T.filters.every((k) => !f[k] || o[k] === f[k]));
     const values = (k) => [...new Set(S.data[t].map((o) => o[k]).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'es', { numeric: true }));
-    shell(`<p class="text-secondary">${e(T.intro)}</p>
+    shell(`${t === 'Equipos' ? modos() : ''}<p class="text-secondary">${e(T.intro)}</p>
       <div class="d-flex flex-wrap gap-2 mb-3 d-print-none"><input class="form-control it-search" type="search" id="q" placeholder="Buscar…" value="${e(S.q)}" aria-label="Buscar">
         ${T.filters.map((k) => `<select class="form-select w-auto" data-filter="${e(k)}" aria-label="${e(k)}"><option value="">${e(k)}: todos</option>${values(k).map((v) => `<option ${f[k] === v ? 'selected' : ''}>${e(v)}</option>`).join('')}</select>`).join('')}
         <button class="btn btn-primary ms-auto" data-act="nuevo"><i class="ti ti-plus me-1"></i>Agregar ${e(T.one)}</button></div>
@@ -116,7 +152,7 @@
     const hist = t === 'Equipos' && !isNew ? S.data.Movimientos.filter((m) => m.EquipoID === o.ID).sort((a, b) => b.Fecha.localeCompare(a.Fecha)) : [];
     const ipBtn = !isNew && (t === 'Red' || t === 'Equipos') && D.ipv4(o.IP) ? `<button type="button" class="btn" data-act="ip" data-id="${e(o.ID)}"><i class="ti ti-download me-2"></i>Descargar configuración de IP fija</button>` : '';
     const acts = t === 'Equipos' && !isNew ? `<div class="mb-3 d-flex flex-wrap gap-2">${o.Estado === 'Entregado' ? `<button type="button" class="btn btn-primary" data-act="recibir" data-id="${e(o.ID)}">Recibir devolución</button>` : `<button type="button" class="btn btn-primary" data-act="entregar" data-id="${e(o.ID)}">Entregar a alguien</button>`}${ipBtn}</div>` : ipBtn ? `<div class="mb-3">${ipBtn}</div>` : '';
-    modal(isNew ? 'Agregar ' + T.one : o[T.list[0]] || T.title, `${acts}<div class="row">${T.cols.filter((c) => c.k !== 'ID' && !c.auto).map((c) => field(c, o[c.k] || '')).join('')}</div>
+    modal(isNew ? 'Agregar ' + T.one : o[T.list[0]] || T.title, `${acts}<div class="row">${T.cols.filter((c) => c.k !== 'ID' && !c.auto && !c.hide).map((c) => field(c, o[c.k] || '')).join('')}</div>
       ${hist.length ? `<h4>Historial de entregas</h4><ul class="list-unstyled small mb-0">${hist.map((m) => `<li class="mb-1">${e(D.nice(m.Fecha))} · <b>${e(m.Tipo)}</b> · ${e(m.Persona)}${m.Observaciones ? ' · ' + e(m.Observaciones) : ''}</li>`).join('')}</ul>` : ''}`,
       `${isNew ? '' : '<button type="button" class="btn btn-ghost-danger me-auto" data-act="borrar">Borrar</button>'}<button type="button" class="btn" data-close>Cancelar</button><button class="btn btn-primary" type="submit">Guardar</button>`);
     $('#mform').onsubmit = (ev) => { ev.preventDefault(); run(async () => {
@@ -263,6 +299,11 @@
     if (a) { const act = a.dataset.act, id = a.dataset.id;
       if (act === 'salir') { for (const k of Object.keys(tokens)) { try { google.accounts.oauth2.revoke(tokens[k].value); } catch { /* da igual */ } delete tokens[k]; } S.me = ''; return entrada(); }
       if (act === 'fast-in') { const x = S.data.Equipos.find((q) => q.ID === id); return x && fast('Devolución', id, x.Responsable || 'Sin anotar', a); }
+      if (act === 'modo') { S.modo = id; return render(); } if (act === 'salon') { S.salon = S.salon === id ? null : id; return render(); }
+      if (act === 'abrir') return editar('Equipos', S.data.Equipos.find((o) => o.ID === id));
+      if (act === 'tick') { const x = S.data.Equipos.find((o) => o.ID === id); if (x) stage(x, { [a.dataset.k]: a.dataset.v }); const y = window.scrollY; render(); return window.scrollTo(0, y); }
+      if (act === 'todos') { const k = a.dataset.k, v = a.dataset.v; for (const x of S.data.Equipos) { const c = now(x); if (c.Estado === 'De baja' || D.txt(c['Salón']).trim() !== S.salon) continue; if (k === 'Estado' && !['Guardado', 'En el salón'].includes(c.Estado)) continue; stage(x, { [k]: v }); } const y = window.scrollY; render(); return window.scrollTo(0, y); }
+      if (act === 'descartar') { S.pend = {}; return render(); } if (act === 'guardar-salon') return run(guardarSalon, a);
       if (act === 'entregar') return movimiento('Entrega', id); if (act === 'recibir') return movimiento('Devolución', id);
       if (act === 'ip') return ipFija(id); if (act === 'ip-auto') { const sc = D.dhcpScript(); return G.download(sc.name, sc.text, 'application/x-bat'); } if (act === 'acta') return acta(id); if (act === 'imprimir') return window.print(); if (act === 'importar') return importar(a);
       if (act === 'nuevo') return editar(S.tab); if (act === 'nueva-incidencia') { location.hash = '#/Incidencias'; S.tab = 'Incidencias'; render(); return editar('Incidencias'); }
