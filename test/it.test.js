@@ -64,3 +64,9 @@ test('equipos por salón: agrupa, cuenta guardados y cargadores, y no usa el gru
   assert.equal(D.charger('si'), 'si'); assert.equal(D.charger('En el salón'), 'si'); assert.equal(D.charger('No tiene'), 'no'); assert.equal(D.charger('Falta'), 'no'); assert.equal(D.charger(' '), '');
   assert.ok(D.TABLES.Equipos.cols.find((c) => c.k === 'Grupo').hide); assert.ok(D.keys('Equipos').includes('Grupo'));
 });
+test('los equipos nombrados por el grupo pasan a llamarse por el salón, y solo esos', () => {
+  const r = D.renameByRoom([{ ID: 'a', Nombre: 'Ceibal 1ºA', Grupo: '1ºA', 'Salón': '6' }, { ID: 'b', Nombre: 'ceibal  2°b', Grupo: '2°B', 'Salón': 10 }, { ID: 'c', Nombre: 'Ceibal 3ºA', Grupo: '3ºA', 'Salón': '' },
+    { ID: 'd', Nombre: 'Carrito azul', Grupo: '4ºA', 'Salón': '8' }, { ID: 'e', Nombre: 'Ceibal salón 24', Grupo: '1°2', 'Salón': '24' }, { ID: 'f', Nombre: 'Ceibal ', Grupo: '', 'Salón': '3' }]);
+  assert.deepEqual(r.map((x) => [x.ID, x.Nombre]), [['a', 'Ceibal salón 6'], ['b', 'Ceibal salón 10']]); assert.equal(r[0].Grupo, '1ºA');
+  assert.deepEqual(D.TABLES.Equipos.list.slice(0, 2), ['Salón', 'Nombre']);
+});

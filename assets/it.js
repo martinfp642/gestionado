@@ -91,7 +91,7 @@
     view.innerHTML = `<div class="container-xl py-3"><div class="d-flex flex-wrap align-items-center gap-2 mb-3 d-print-none"><div class="me-auto"><div class="page-pretitle">${e(S.name)}</div><h1 class="page-title">IT</h1></div><span class="text-secondary small">${e(S.me)}</span><button class="btn btn-sm" data-act="salir">Salir</button></div>
       <ul class="nav nav-pills mb-3 d-print-none it-nav">${NAV.map(([k, i, t]) => `<li class="nav-item"><a class="nav-link ${S.tab === k ? 'active' : ''}" href="#/${k}" ${S.tab === k ? 'aria-current="page"' : ''}><i class="ti ti-${i} me-1"></i>${t}</a></li>`).join('')}</ul>${inner}</div><div id="acta" class="d-none d-print-block"></div>`;
   }
-  function render() { if (S.tab === 'inicio') return vInicio(); if (S.tab === 'entregas') return vEntregas(); if (S.tab === 'Equipos' && S.modo !== 'lista') return vSalon(); if (D.TABLES[S.tab]) return vTabla(S.tab); S.tab = 'inicio'; vInicio(); }
+  function render() { if (S.tab === 'inicio') return vInicio(); if (S.tab === 'entregas') return vEntregas(); if (S.tab === 'Equipos') return S.modo === 'lista' ? vLista() : vSalon(); if (D.TABLES[S.tab]) return vTabla(S.tab); S.tab = 'inicio'; vInicio(); }
   const count = (t, fn) => S.data[t].filter(fn).length;
   const emptyBase = () => ['Equipos', 'Red', 'Salones', 'Cuentas'].every((t) => !S.data[t].length);
 
@@ -110,40 +110,71 @@
   const pend = () => (S.pend = S.pend || {});
   const now = (x) => Object.assign({}, x, pend()[x.ID] || {});
   function stage(x, change) { const p = Object.assign({}, pend()[x.ID] || {}, change); for (const k of Object.keys(p)) if (p[k] === x[k]) delete p[k]; if (Object.keys(p).length) pend()[x.ID] = p; else delete pend()[x.ID]; }
+  const seg = (id, k, v, text, on, cls) => `<button type="button" class="btn btn-sm ${on ? cls : ''}" data-act="tick" data-id="${e(id)}" data-k="${k}" data-v="${e(v)}" aria-pressed="${on}">${text}</button>`;
+  /** Las celdas de un equipo que se tildan: nombre, dónde está y cargador. */
+  function ticks(x, serie) {
+    const c = D.charger(x.Cargador), fixed = !['Guardado', 'En el salón'].includes(x.Estado);
+    return `<td><button type="button" class="btn btn-link p-0 fw-medium text-start" data-act="abrir" data-id="${e(x.ID)}" title="Abrir la ficha completa">${e(x.Nombre)}</button>${serie && x.Serie ? `<div class="text-secondary small">${e(x.Serie)}</div>` : ''}</td>
+        <td>${fixed ? `${badge(x.Estado)}${x.Responsable ? `<div class="text-secondary small">${e(x.Responsable)}</div>` : ''}` : `<div class="btn-group">${seg(x.ID, 'Estado', 'Guardado', 'Guardada', x.Estado === 'Guardado', 'btn-success')}${seg(x.ID, 'Estado', 'En el salón', 'En el salón', x.Estado === 'En el salón', 'btn-primary')}</div>`}</td>
+        <td><div class="btn-group">${seg(x.ID, 'Cargador', 'Sí', 'Con cargador', c === 'si', 'btn-success')}${seg(x.ID, 'Cargador', 'No', 'Sin cargador', c === 'no', 'btn-danger')}</div>${c === '' ? '<div class="text-secondary small">sin anotar</div>' : ''}</td>`;
+  }
+  const massBtns = () => `<div class="btn-group d-print-none"><button class="btn btn-sm" data-act="todos" data-k="Estado" data-v="Guardado">Guardadas</button><button class="btn btn-sm" data-act="todos" data-k="Estado" data-v="En el salón">En el salón</button></div>
+          <div class="btn-group d-print-none"><button class="btn btn-sm" data-act="todos" data-k="Cargador" data-v="Sí">Con cargador</button><button class="btn btn-sm" data-act="todos" data-k="Cargador" data-v="No">Sin cargador</button></div>`;
+  const saveBar = () => { const n = Object.keys(pend()).length; return n ? `<div class="it-save d-print-none"><span><b>${n}</b> ${n === 1 ? 'equipo con cambios' : 'equipos con cambios'} sin guardar</span><button class="btn" data-act="descartar">Descartar</button><button class="btn btn-primary" data-act="guardar-salon"><i class="ti ti-device-floppy me-1"></i>Guardar</button></div>` : ''; };
+  /** Lista completa de equipos, ordenada por salón: se tilda en la misma fila y se puede marcar de a muchas. */
+  function vLista() {
+    const q = D.norm(S.q), f = S.f.Equipos || {}, F = D.TABLES.Equipos.filters, all = S.data.Equipos.map(now);
+    const rows = all.filter((o) => (!q || D.norm(Object.keys(o).filter((k) => k !== '_n' && k !== 'Grupo').map((k) => o[k]).join(' ')).includes(q)) && F.every((k) => !f[k] || o[k] === f[k]))
+      .sort((a, b) => (!a['Salón']) - (!b['Salón']) || String(a['Salón']).localeCompare(String(b['Salón']), 'es', { numeric: true }) || a.Nombre.localeCompare(b.Nombre, 'es', { numeric: true }));
+    const values = (k) => [...new Set(S.data.Equipos.map((o) => o[k]).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'es', { numeric: true }));
+    S.sel = new Set([...(S.sel || [])].filter((id) => rows.some((o) => o.ID === id))); const picked = S.sel.size;
+    S.scope = (picked ? rows.filter((o) => S.sel.has(o.ID)) : rows).map((o) => o.ID); S.shown = rows.map((o) => o.ID);
+    shell(`${modos()}<p class="text-secondary">Todas las computadoras y dispositivos, ordenados por salón. Tildá en la misma fila; para cambiar varias, marcá sus casilleros y usá «Marcar».</p>
+      <div class="d-flex flex-wrap gap-2 mb-3 d-print-none"><input class="form-control it-search" type="search" id="q" placeholder="Buscar…" value="${e(S.q)}" aria-label="Buscar">
+        ${F.map((k) => `<select class="form-select w-auto" data-filter="${e(k)}" aria-label="${e(k)}"><option value="">${e(k)}: todos</option>${values(k).map((v) => `<option ${f[k] === v ? 'selected' : ''}>${e(v)}</option>`).join('')}</select>`).join('')}
+        <button class="btn btn-primary ms-auto" data-act="nuevo"><i class="ti ti-plus me-1"></i>Agregar equipo</button></div>
+      <div class="card"><div class="card-header flex-wrap gap-2"><span class="me-auto">${picked ? `<b>${picked}</b> ${picked === 1 ? 'seleccionada' : 'seleccionadas'}` : `<span class="text-secondary">Ninguna seleccionada: «Marcar» cambia las ${rows.length} de la lista</span>`}</span><span class="text-secondary small d-print-none">Marcar:</span>${massBtns()}</div>
+        <div class="table-responsive"><table class="table table-vcenter card-table"><thead><tr><th class="w-1"><input class="form-check-input" type="checkbox" data-pick="*" ${rows.length && picked === rows.length ? 'checked' : ''} aria-label="Seleccionar todas"></th><th>Salón</th><th>Equipo</th><th>¿Dónde está?</th><th>Cargador</th></tr></thead><tbody>
+        ${rows.map((x) => `<tr class="${pend()[x.ID] ? 'it-pend' : ''}"><td><input class="form-check-input" type="checkbox" data-pick="${e(x.ID)}" ${S.sel.has(x.ID) ? 'checked' : ''} aria-label="Seleccionar ${e(x.Nombre)}"></td><td class="fw-medium text-nowrap">${e(x['Salón'] || '—')}</td>${ticks(x, false)}</tr>`).join('') || `<tr><td colspan="5" class="text-secondary text-center py-4">${S.data.Equipos.length ? 'Nada coincide con la búsqueda.' : 'Todavía no hay nada cargado.'}</td></tr>`}</tbody></table></div>
+        <div class="card-footer text-secondary small">${rows.length} de ${S.data.Equipos.length}. «Marcar» no cambia dónde están las entregadas, en reparación o de baja.</div></div>${saveBar()}`);
+  }
   function vSalon() {
-    const rooms = D.rooms(S.data.Equipos.map(now)), names = rooms.map((r) => r.room), n = Object.keys(pend()).length;
+    const rooms = D.rooms(S.data.Equipos.map(now)), names = rooms.map((r) => r.room);
     if (S.salon != null && !names.includes(S.salon)) S.salon = null;
     const R = S.salon == null ? null : rooms.find((r) => r.room === S.salon), label = (r) => (r.room ? 'Salón ' + r.room : 'Sin salón');
     const sum = (r) => [r.stored ? r.stored + (r.stored === 1 ? ' guardada' : ' guardadas') : '', r.inRoom ? r.inRoom + ' en el salón' : '', r.other ? r.other + ' en otro estado' : ''].filter(Boolean).join(' · ');
-    const seg = (id, k, v, text, on, cls) => `<button type="button" class="btn btn-sm ${on ? cls : ''}" data-act="tick" data-id="${e(id)}" data-k="${k}" data-v="${e(v)}" aria-pressed="${on}">${text}</button>`;
-    const row = (x) => { const c = D.charger(x.Cargador), fixed = !['Guardado', 'En el salón'].includes(x.Estado), ch = pend()[x.ID];
-      return `<tr class="${ch ? 'it-pend' : ''}"><td><button type="button" class="btn btn-link p-0 fw-medium text-start" data-act="abrir" data-id="${e(x.ID)}" title="Abrir la ficha completa">${e(x.Nombre)}</button>${x.Serie ? `<div class="text-secondary small">${e(x.Serie)}</div>` : ''}</td>
-        <td>${fixed ? `${badge(x.Estado)}${x.Responsable ? `<div class="text-secondary small">${e(x.Responsable)}</div>` : ''}` : `<div class="btn-group">${seg(x.ID, 'Estado', 'Guardado', 'Guardada', x.Estado === 'Guardado', 'btn-success')}${seg(x.ID, 'Estado', 'En el salón', 'En el salón', x.Estado === 'En el salón', 'btn-primary')}</div>`}</td>
-        <td><div class="btn-group">${seg(x.ID, 'Cargador', 'Sí', 'Con cargador', c === 'si', 'btn-success')}${seg(x.ID, 'Cargador', 'No', 'Sin cargador', c === 'no', 'btn-danger')}</div>${c === '' ? '<div class="text-secondary small">sin anotar</div>' : ''}</td></tr>`; };
+    S.scope = R ? R.items.map((x) => x.ID) : [];
+    const row = (x) => `<tr class="${pend()[x.ID] ? 'it-pend' : ''}">${ticks(x, true)}</tr>`;
     shell(`${modos()}<p class="text-secondary">Elegí un salón y tildá cómo está cada computadora. Los cambios se guardan todos juntos con «Guardar».</p>
       <div class="it-rooms mb-3 d-print-none">${rooms.map((r) => `<button type="button" class="it-room ${R === r ? 'on' : ''}" data-act="salon" data-id="${e(r.room)}"><b>${e(label(r))}</b><span>${r.total} ${r.total === 1 ? 'equipo' : 'equipos'}</span><span class="small">${e(sum(r))}</span>${r.noCharger ? `<span class="badge bg-red-lt">${r.noCharger} sin cargador</span>` : ''}${r.unknown ? `<span class="badge bg-secondary-lt">${r.unknown} sin anotar</span>` : ''}</button>`).join('') || '<div class="text-secondary">Todavía no hay equipos. Agregalos desde «Lista completa».</div>'}</div>
       ${R ? `<div class="card"><div class="card-header flex-wrap gap-2"><h3 class="card-title me-auto">${e(label(R))} <span class="text-secondary fw-normal">· ${R.total} ${R.total === 1 ? 'equipo' : 'equipos'}</span></h3>
-          <span class="text-secondary small d-print-none">Marcar todas:</span><div class="btn-group d-print-none"><button class="btn btn-sm" data-act="todos" data-k="Estado" data-v="Guardado">Guardadas</button><button class="btn btn-sm" data-act="todos" data-k="Estado" data-v="En el salón">En el salón</button></div>
-          <div class="btn-group d-print-none"><button class="btn btn-sm" data-act="todos" data-k="Cargador" data-v="Sí">Con cargador</button><button class="btn btn-sm" data-act="todos" data-k="Cargador" data-v="No">Sin cargador</button></div></div>
+          <span class="text-secondary small d-print-none">Marcar todas:</span>${massBtns()}</div>
         <div class="table-responsive"><table class="table table-vcenter card-table"><thead><tr><th>Equipo</th><th>¿Dónde está?</th><th>Cargador</th></tr></thead><tbody>${R.items.map(row).join('')}</tbody></table></div>
         <div class="card-footer text-secondary small">${e(sum(R))}${R.noCharger ? ' · ' + R.noCharger + ' sin cargador' : ''}${R.unknown ? ' · ' + R.unknown + ' con el cargador sin anotar' : ''}. «Marcar todas» no toca las entregadas ni las que están en reparación.</div></div>` : rooms.length ? '<div class="text-secondary">Tocá un salón para ver sus computadoras.</div>' : ''}
-      ${n ? `<div class="it-save d-print-none"><span><b>${n}</b> ${n === 1 ? 'equipo con cambios' : 'equipos con cambios'} sin guardar</span><button class="btn" data-act="descartar">Descartar</button><button class="btn btn-primary" data-act="guardar-salon"><i class="ti ti-device-floppy me-1"></i>Guardar</button></div>` : ''}`);
+      ${saveBar()}`);
+  }
+  async function porSalon() {
+    const list = D.renameByRoom(S.data.Equipos).map((x) => { const o = Object.assign({}, x); delete o._n; return o; }); if (!list.length) return;
+    try { await updateMany('Equipos', list); await load(); setTimeout(() => toast(`${list.length} ${list.length === 1 ? 'equipo pasó' : 'equipos pasaron'} a llamarse por su salón.`), 300); } catch { /* queda para la próxima vez que se entre */ }
   }
   async function guardarSalon() {
     const list = S.data.Equipos.filter((x) => pend()[x.ID]).map((x) => { const o = Object.assign({}, x, pend()[x.ID], { Actualizado: D.stamp() }); delete o._n; return o; });
     await updateMany('Equipos', list); S.pend = {}; await load(); render(); toast(list.length === 1 ? 'Guardado: 1 equipo.' : `Guardado: ${list.length} equipos.`);
   }
 
+  const quick = (k) => /estado/i.test(k);
+  const quickSel = (t, o, k) => { const c = D.TABLES[t].cols.find((x) => x.k === k), opts = !c || !c.opt ? null : c.opt.includes(o[k]) || !o[k] ? c.opt : [o[k], ...c.opt];
+    return opts ? `<select class="form-select form-select-sm w-auto it-quick" data-quick="${e(k)}" data-id="${e(o.ID)}" aria-label="${e(k)}"><option value="">—</option>${opts.map((v) => `<option ${v === o[k] ? 'selected' : ''}>${e(v)}</option>`).join('')}</select>` : badge(o[k]); };
   function vTabla(t) {
     const T = D.TABLES[t], q = D.norm(S.q), f = S.f[t] || {};
     const rows = S.data[t].filter((o) => (!q || D.norm(Object.values(o).join(' ')).includes(q)) && T.filters.every((k) => !f[k] || o[k] === f[k]));
     const values = (k) => [...new Set(S.data[t].map((o) => o[k]).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'es', { numeric: true }));
-    shell(`${t === 'Equipos' ? modos() : ''}<p class="text-secondary">${e(T.intro)}</p>
+    shell(`<p class="text-secondary">${e(T.intro)}${T.list.some(quick) ? ' El estado se cambia desde la misma lista.' : ''}</p>
       <div class="d-flex flex-wrap gap-2 mb-3 d-print-none"><input class="form-control it-search" type="search" id="q" placeholder="Buscar…" value="${e(S.q)}" aria-label="Buscar">
         ${T.filters.map((k) => `<select class="form-select w-auto" data-filter="${e(k)}" aria-label="${e(k)}"><option value="">${e(k)}: todos</option>${values(k).map((v) => `<option ${f[k] === v ? 'selected' : ''}>${e(v)}</option>`).join('')}</select>`).join('')}
         <button class="btn btn-primary ms-auto" data-act="nuevo"><i class="ti ti-plus me-1"></i>Agregar ${e(T.one)}</button></div>
       <div class="card"><div class="table-responsive"><table class="table table-vcenter card-table table-hover"><thead><tr>${T.list.map((k) => `<th>${e(k)}</th>`).join('')}</tr></thead><tbody>
-        ${rows.map((o) => `<tr class="it-row" data-id="${e(o.ID)}" tabindex="0">${T.list.map((k, i) => `<td class="${i ? '' : 'fw-medium'}">${/estado/i.test(k) ? badge(o[k]) : k === 'Fecha' ? e(D.nice(o[k])) : e(o[k].length > 90 ? o[k].slice(0, 90) + '…' : o[k])}</td>`).join('')}</tr>`).join('') || `<tr><td colspan="${T.list.length}" class="text-secondary text-center py-4">${S.data[t].length ? 'Nada coincide con la búsqueda.' : 'Todavía no hay nada cargado.'}</td></tr>`}</tbody></table></div>
+        ${rows.map((o) => `<tr class="it-row" data-id="${e(o.ID)}" tabindex="0">${T.list.map((k, i) => `<td class="${i ? '' : 'fw-medium'}">${quick(k) ? quickSel(t, o, k) : k === 'Fecha' ? e(D.nice(o[k])) : e(o[k].length > 90 ? o[k].slice(0, 90) + '…' : o[k])}</td>`).join('')}</tr>`).join('') || `<tr><td colspan="${T.list.length}" class="text-secondary text-center py-4">${S.data[t].length ? 'Nada coincide con la búsqueda.' : 'Todavía no hay nada cargado.'}</td></tr>`}</tbody></table></div>
         <div class="card-footer text-secondary small">${rows.length} de ${S.data[t].length}</div></div>`);
   }
 
@@ -302,7 +333,7 @@
       if (act === 'modo') { S.modo = id; return render(); } if (act === 'salon') { S.salon = S.salon === id ? null : id; return render(); }
       if (act === 'abrir') return editar('Equipos', S.data.Equipos.find((o) => o.ID === id));
       if (act === 'tick') { const x = S.data.Equipos.find((o) => o.ID === id); if (x) stage(x, { [a.dataset.k]: a.dataset.v }); const y = window.scrollY; render(); return window.scrollTo(0, y); }
-      if (act === 'todos') { const k = a.dataset.k, v = a.dataset.v; for (const x of S.data.Equipos) { const c = now(x); if (c.Estado === 'De baja' || D.txt(c['Salón']).trim() !== S.salon) continue; if (k === 'Estado' && !['Guardado', 'En el salón'].includes(c.Estado)) continue; stage(x, { [k]: v }); } const y = window.scrollY; render(); return window.scrollTo(0, y); }
+      if (act === 'todos') { const k = a.dataset.k, v = a.dataset.v, ids = new Set(S.scope || []); for (const x of S.data.Equipos) { const c = now(x); if (!ids.has(x.ID)) continue; if (k === 'Estado' && !['Guardado', 'En el salón'].includes(c.Estado)) continue; stage(x, { [k]: v }); } const y = window.scrollY; render(); return window.scrollTo(0, y); }
       if (act === 'descartar') { S.pend = {}; return render(); } if (act === 'guardar-salon') return run(guardarSalon, a);
       if (act === 'entregar') return movimiento('Entrega', id); if (act === 'recibir') return movimiento('Devolución', id);
       if (act === 'ip') return ipFija(id); if (act === 'ip-auto') { const sc = D.dhcpScript(); return G.download(sc.name, sc.text, 'application/x-bat'); } if (act === 'acta') return acta(id); if (act === 'imprimir') return window.print(); if (act === 'importar') return importar(a);
@@ -310,13 +341,20 @@
       if (act === 'ir-equipos') { location.hash = '#/Equipos'; return; }
       if (act === 'entrar') return run(entrar, a);
       return; }
+    if (ev.target.closest('select, input, button, a')) return;
     const row = ev.target.closest('.it-row'); if (row) editar(S.tab, S.data[S.tab].find((o) => o.ID === row.dataset.id));
   });
   document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') closeModal(); if (ev.key === 'Enter' && ev.target.classList && ev.target.classList.contains('it-row')) ev.target.click();
     if (ev.key === 'Enter' && ev.target.id === 'fast') { const one = document.querySelectorAll('#fast-out .it-fast'); if (one.length === 1) { const i = one[0].querySelector('input[name=per]'); if (i) i.focus(); else one[0].querySelector('button').click(); } } });
   document.addEventListener('submit', (ev) => { const f = ev.target.closest('form[data-fast]'); if (!f) return; ev.preventDefault(); fast('Entrega', f.dataset.fast, f.elements.per.value.trim(), f.querySelector('button')); });
   document.addEventListener('input', (ev) => { if (ev.target.id === 'fast') return fastShow(); if (ev.target.id !== 'q') return; S.q = ev.target.value; render(); const q = $('#q'); q.focus(); q.setSelectionRange(q.value.length, q.value.length); });
-  document.addEventListener('change', (ev) => { if (ev.target.id === 'year') { S.year = ev.target.value; return render(); } const k = ev.target.dataset && ev.target.dataset.filter; if (!k) return; (S.f[S.tab] = S.f[S.tab] || {})[k] = ev.target.value; render(); });
+  document.addEventListener('change', (ev) => { if (ev.target.id === 'year') { S.year = ev.target.value; return render(); }
+    const pick = ev.target.dataset && ev.target.dataset.pick;
+    if (pick) { S.sel = S.sel || new Set(); if (pick === '*') S.sel = new Set(ev.target.checked ? S.shown || [] : []); else if (ev.target.checked) S.sel.add(pick); else S.sel.delete(pick); const y = window.scrollY; render(); return window.scrollTo(0, y); }
+    const qk = ev.target.dataset && ev.target.dataset.quick;
+    if (qk) { const t = S.tab, o = S.data[t].find((x) => x.ID === ev.target.dataset.id), val = ev.target.value; if (!o) return; ev.target.disabled = true;
+      return run(async () => { const d = Object.assign({}, o, { [qk]: val }); delete d._n; if (t === 'Incidencias') d.Cerrada = d.Estado === 'Resuelta' ? o.Cerrada || D.stamp() : '';
+        await update(t, d); await load(); const y = window.scrollY; render(); window.scrollTo(0, y); toast('Guardado.'); }).then(() => { if (ev.target.isConnected) { ev.target.disabled = false; ev.target.value = o[qk] || ''; } }); } const k = ev.target.dataset && ev.target.dataset.filter; if (!k) return; (S.f[S.tab] = S.f[S.tab] || {})[k] = ev.target.value; render(); });
   window.addEventListener('hashchange', () => { if (!S.me) return; S.tab = decodeURIComponent(location.hash.replace(/^#\/?/, '')) || 'inicio'; S.q = ''; closeModal(); render(); });
 
   // ───── entrada
@@ -332,7 +370,7 @@
       const mail = String((u && u.email) || '').toLowerCase(); if (!mail) throw fail('Google no nos dijo con qué cuenta entraste. Probá de nuevo.', 'google');
       const hash = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(mail)))).map((x) => x.toString(16).padStart(2, '0')).join('');
       if (!S.cfg.miembros.includes(hash)) { delete tokens[SCOPES]; throw fail(`La cuenta ${mail} no está habilitada para IT. Si entraste con otra cuenta sin querer, probá de nuevo y elegí la correcta.`, 'member'); }
-      S.me = mail; await load(); S.tab = decodeURIComponent(location.hash.replace(/^#\/?/, '')) || 'inicio'; render();
+      S.me = mail; await load(); await porSalon(); S.tab = decodeURIComponent(location.hash.replace(/^#\/?/, '')) || 'inicio'; render();
     } catch (err) { S.me = ''; entrada(err && err.code ? err.message : 'No pudimos entrar. Probá de nuevo.'); }
   }
   (async function start() {

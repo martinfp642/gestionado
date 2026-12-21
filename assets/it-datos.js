@@ -9,7 +9,7 @@
     Equipos: { title: 'Equipos', one: 'equipo', icon: 'device-laptop', intro: 'Todas las computadoras y dispositivos: en qué salón están, quién los tiene y en qué estado.',
       cols: [{ k: 'ID' }, { k: 'Tipo', opt: ['Computadora Ceibal', 'Computadora de gestión', 'Tablet', 'Proyector', 'Otro'] }, { k: 'Nombre', req: true, hint: 'Cómo lo reconocen: «Ceibal 7°1», «Recepción».' }, { k: 'Nivel', opt: NIVELES }, { k: 'Salón', hint: 'El salón donde está la computadora. Es lo que se usa para controlarlas.' }, { k: 'Grupo', hide: true }, { k: 'Ubicación' },
         { k: 'Estado', opt: ESTADOS }, { k: 'Cargador', opt: ['Sí', 'No'] }, { k: 'Responsable' }, { k: 'Correo', type: 'email' }, { k: 'Marca y modelo' }, { k: 'Serie' }, { k: 'IP' }, { k: 'MAC' }, { k: 'AnyDesk' }, { k: 'HDMI', long: true }, { k: 'Historial', long: true }, { k: 'Notas', long: true }, { k: 'Actualizado', auto: true }],
-      list: ['Nombre', 'Nivel', 'Salón', 'Estado', 'Responsable'], filters: ['Nivel', 'Estado', 'Tipo'] },
+      list: ['Salón', 'Nombre', 'Estado', 'Cargador', 'Responsable'], filters: ['Salón', 'Estado', 'Tipo'] },
     Movimientos: { title: 'Entregas y devoluciones', one: 'movimiento', icon: 'arrows-exchange', intro: '',
       cols: [{ k: 'ID' }, { k: 'Fecha' }, { k: 'Tipo' }, { k: 'EquipoID' }, { k: 'Equipo' }, { k: 'Persona' }, { k: 'Correo' }, { k: 'Documento' }, { k: 'Accesorios' }, { k: 'Estado del equipo' }, { k: 'Observaciones' }, { k: 'Registró' }, { k: 'Aviso' }, { k: 'Año' }], list: [], filters: [] },
     Red: { title: 'Red', one: 'dispositivo de red', icon: 'network', intro: 'Access points, impresoras y equipos con IP fija. Abrí una computadora para descargar el archivo que le deja su IP fija.',
@@ -206,5 +206,10 @@
     }
     return out;
   }
-  return { charger, rooms, TABLES, ESTADOS, SOURCES, TERMS, keys, range, letter, safe, txt, toRow, fromRows, stamp, nice, uid, norm, MAIL, importAll, yearOf, yearRows, ipv4, mac, network, ipScript, dhcpScript, receipt, receiptNo, mime };
+  /** Equipos que todavía se llaman por el grupo («Ceibal 1ºA»): devuelve cada uno con el nombre por salón. */
+  function renameByRoom(equipos) {
+    return equipos.filter((x) => { const g = txt(x.Grupo).trim(), s = txt(x['Salón']).trim(); const sp = (v) => norm(v).replace(/\s+/g, ' '); return g && s && sp(x.Nombre) === sp('Ceibal ' + g); })
+      .map((x) => Object.assign({}, x, { Nombre: 'Ceibal salón ' + txt(x['Salón']).trim() }));
+  }
+  return { renameByRoom, charger, rooms, TABLES, ESTADOS, SOURCES, TERMS, keys, range, letter, safe, txt, toRow, fromRows, stamp, nice, uid, norm, MAIL, importAll, yearOf, yearRows, ipv4, mac, network, ipScript, dhcpScript, receipt, receiptNo, mime };
 });
