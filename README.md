@@ -76,6 +76,11 @@ moverlos a mano y saca una ficha por persona para imprimir. Un APE también pued
 (y de mañana o de tarde): el docente cumple su carga por nivel solo en las horas que tuvo en el año, y a quien tiene
 varios APE no se le cruzan. Es JavaScript sin compilar y los datos quedan solo en el navegador.
 
+**Secretaría → Firmas de correo.** Editor de firmas (`/secretaria/firmas/`): plantillas, bloques, código QR, diagnóstico de
+compatibilidad y vista como en Gmail, Outlook y Apple Mail. Todo queda en el navegador; las imágenes se pueden publicar en el
+Drive propio (carpeta «Imágenes de firmas», visibles para quien tenga el enlace) entrando con Google. Los logotipos de redes
+salen del servicio público de Icons8.
+
 **IT (modo directo).** Una institución puede sumar a su ficha de `instituciones.json` un bloque `it` con la hoja de
 cálculo que hace de base, la carpeta y las cuentas habilitadas (como huellas SHA-256). En `/<institución>/it` el equipo de IT
 lleva el inventario de equipos, la red, los salones, las incidencias y las cuentas, y registra entregas y devoluciones: cada

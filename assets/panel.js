@@ -89,7 +89,7 @@
   const badge = (status) => `<span class="badge bg-${G.STATUS[status].color}-lt">${G.STATUS[status].label}</span>`;
 
   // ---------- Acceso ----------
-  const NAV = [[null, null, 'Formularios y turnos'], ['', 'folders', 'Proyectos'], [null, null, 'Sistemas'], ['@lab'], ['@inv'], [null, null, 'Secretaría'], ['>../secretaria/horarios/', 'calendar-time', 'Horarios'], ['>../secretaria/ape/', 'calendar-time', 'Calendario de APE'],
+  const NAV = [[null, null, 'Formularios y turnos'], ['', 'folders', 'Proyectos'], [null, null, 'Sistemas'], ['@lab'], ['@inv'], [null, null, 'Secretaría'], ['>../secretaria/horarios/', 'calendar-time', 'Horarios'], ['>../secretaria/ape/', 'calendar-time', 'Calendario de APE'], ['>../secretaria/firmas/', 'signature', 'Firmas de correo'],
     [null, null, 'Institución'], ['i', 'building', 'Datos y enlaces'], ['i/miembros', 'users', 'Miembros y roles'], ['i/modulos', 'apps', 'Módulos'], ['i/migrar', 'file-import', 'Exportar e importar'], [null, null, 'Cuenta'], ['conector', 'plug', 'Conector']];
   // Los sistemas se abren aparte (pestaña nueva). Hasta que haya institución y conector, llevan a configurarlos.
   let space = null, spaceAsked = false, its = null;

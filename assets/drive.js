@@ -5,7 +5,7 @@
   const G = window.G, SCOPE = 'https://www.googleapis.com/auth/drive.file';
   const DRIVE = 'https://www.googleapis.com/drive/v3', SHEETS = 'https://sheets.googleapis.com/v4/spreadsheets';
   const FOLDER = 'application/vnd.google-apps.folder', SHEET = 'application/vnd.google-apps.spreadsheet';
-  let tok = null, exp = 0, client = null, pending = null, rootCache = null;
+  let tok = null, exp = 0, client = null, pending = null, rootCache = null, imgFolder = null;
 
   function loadGis() {
     if (window.google && google.accounts && google.accounts.oauth2) return Promise.resolve(true);
@@ -50,7 +50,7 @@
     },
     signOut() {
       try { if (tok) google.accounts.oauth2.revoke(tok, () => {}); } catch { /* nada */ }
-      tok = null; exp = 0; auth.user = null; rootCache = null;
+      tok = null; exp = 0; auth.user = null; rootCache = null; imgFolder = null;
       try { localStorage.removeItem('gst_google'); } catch { /* nada */ }
     },
   });
@@ -100,6 +100,47 @@
     updateProject: (id, name, description) => api(`${DRIVE}/files/${id}?fields=id`, { method: 'PATCH', body: { name, description } }),
     // Eliminar = enviar a la papelera de Drive (se puede recuperar desde ahí durante 30 días).
     trash: (id) => api(`${DRIVE}/files/${id}?fields=id`, { method: 'PATCH', body: { trashed: true } }),
+
+    // ---------- imágenes públicas (firmas de correo) ----------
+    imageUrl: (id) => `https://drive.google.com/thumbnail?id=${id}&sz=w1600`,
+    async imagesFolder() {
+      if (!imgFolder) {
+        imgFolder = (async () => {
+          const root = await D.root();
+          const found = await list(`'${root.id}' in parents and mimeType='${FOLDER}' and appProperties has { key='gst' and value='firmas' }`, 'id');
+          return (found[0] || await api(`${DRIVE}/files?fields=id`, { method: 'POST', body: { name: 'Imágenes de firmas', mimeType: FOLDER, parents: [root.id], appProperties: { gst: 'firmas' } } })).id;
+        })();
+        imgFolder.catch(() => { imgFolder = null; });
+      }
+      return imgFolder;
+    },
+    async listImages() {
+      const files = await list(`'${await D.imagesFolder()}' in parents and mimeType contains 'image/'`, 'id,name,size');
+      return files.map((f) => ({ id: f.id, name: f.name, size: Number(f.size) || 0, url: D.imageUrl(f.id) }));
+    },
+    /** Sube una imagen (data URL) y la deja visible para cualquiera con el enlace. Si ya hay una con ese nombre, la reutiliza. */
+    async uploadImage(data, name) {
+      const m = /^data:(image\/(?:png|jpeg|gif|webp));base64,([A-Za-z0-9+/=]+)$/.exec(String(data || ''));
+      if (!m) throw new Error('Formato de imagen no admitido.');
+      if (m[2].length > 4000000) throw new Error('La imagen es demasiado grande.');
+      const folder = await D.imagesFolder();
+      const had = (await list(`'${folder}' in parents and name='${q(name)}'`, 'id,name,size'))[0];
+      let id = had && had.id;
+      if (!id) {
+        if (!auth.connected() && !(await auth.connect(false))) throw Object.assign(new Error('La sesión de Google venció.'), { auth: true });
+        const b = 'gst' + Math.random().toString(36).slice(2) + Date.now().toString(36);
+        const body = `--${b}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify({ name, parents: [folder] })}\r\n--${b}\r\nContent-Type: ${m[1]}\r\nContent-Transfer-Encoding: base64\r\n\r\n${m[2]}\r\n--${b}--`;
+        const r = await fetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id', { method: 'POST', headers: { Authorization: 'Bearer ' + tok, 'Content-Type': 'multipart/related; boundary=' + b }, body });
+        if (r.status === 401) { tok = null; throw Object.assign(new Error('La sesión de Google venció.'), { auth: true }); }
+        const j = await r.json().catch(() => ({}));
+        if (!r.ok || !j.id) throw new Error((j.error && j.error.message) || `Google respondió ${r.status}`);
+        id = j.id;
+      }
+      // Sin este permiso la imagen no se ve fuera de la cuenta: si el dominio lo impide, se avisa en vez de dejar una firma rota.
+      try { await api(`${DRIVE}/files/${id}/permissions`, { method: 'POST', body: { role: 'reader', type: 'anyone' } }); }
+      catch (e) { if (e.auth) throw e; if (!had) { try { await D.trash(id); } catch { /* queda en Drive, sin usar */ } } throw Object.assign(new Error(e.message), { share: true }); }
+      return { id, name, url: D.imageUrl(id), existed: Boolean(had) };
+    },
     modules: (projectId) => list(`${projectId ? `'${q(projectId)}' in parents and ` : ''}mimeType='${SHEET}' and appProperties has { key='gst' and value='m' }`, 'id,name,parents,appProperties'),
     readSheet: (id, name) => api(`${SHEETS}/${id}/values/${range(name, 'A:ZZ')}`).then((j) => j.values || []),
     async writeSheet(id, name, rows) {
