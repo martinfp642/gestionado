@@ -1333,7 +1333,8 @@ function normUi(u) {
 }
 function loadState() {
   try {
-    const raw = JSON.parse(localStorage.getItem(STORE_KEY) || 'null');
+    // Las primeras imágenes publicadas usaban la miniatura de Drive, que no carga dentro de un correo: se pasan a la dirección directa
+    const raw = JSON.parse((localStorage.getItem(STORE_KEY) || 'null').replace(/https:\/\/drive\.google\.com\/thumbnail\?id=([\w-]{10,})&sz=w1600/g, 'https://lh3.googleusercontent.com/d/$1'));
     if (raw && Array.isArray(raw.sigs) && raw.sigs.length) {
       const st = {v: 1, ui: normUi(raw.ui), sigs: raw.sigs.map(normSig), palettes: ARR_(raw.palettes, 40).map(normPalette).filter(Boolean), activeId: raw.activeId};
       if (!st.sigs.some(s => s.id === st.activeId)) st.activeId = st.sigs[0].id;

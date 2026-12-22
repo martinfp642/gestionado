@@ -102,7 +102,8 @@
     trash: (id) => api(`${DRIVE}/files/${id}?fields=id`, { method: 'PATCH', body: { trashed: true } }),
 
     // ---------- imágenes públicas (firmas de correo) ----------
-    imageUrl: (id) => `https://drive.google.com/thumbnail?id=${id}&sz=w1600`,
+    // Dirección directa de la imagen: la miniatura de drive.google.com no se muestra dentro de un correo.
+    imageUrl: (id) => `https://lh3.googleusercontent.com/d/${id}`,
     async imagesFolder() {
       if (!imgFolder) {
         imgFolder = (async () => {
