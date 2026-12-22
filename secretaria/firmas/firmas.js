@@ -109,6 +109,9 @@ const loadImg = (src, cors) => new Promise((res, rej) => {
   const i = new Image(); if (cors) i.crossOrigin = 'anonymous';
   i.onload = () => res(i); i.onerror = () => rej(new Error('No se pudo cargar la imagen')); i.src = src;
 });
+/* Las direcciones de los alojamientos conocidos se prueban SIN la sesión del navegador: así se ve lo mismo que un destinatario */
+const anonHost = u => /^https:\/\/(lh3\.googleusercontent\.com\/d\/|raw\.githubusercontent\.com\/|res\.cloudinary\.com\/)/.test(u);
+const loadPublic = u => loadImg(u, anonHost(u));
 const dataBytes = d => { const i = d.indexOf(','); return Math.max(0, Math.floor((d.length - i - 1) * 3 / 4)); };
 const dataToBlob = d => { const [head, body] = d.split(','), bin = atob(body), u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return new Blob([u], {type: (head.match(/data:([^;]+)/) || [])[1] || 'image/png'}); };
 const fmtBytes = n => n < 1024 ? n + ' B' : n < 1048576 ? (n / 1024).toFixed(n < 10240 ? 1 : 0) + ' KB' : (n / 1048576).toFixed(1) + ' MB';
@@ -1762,7 +1765,8 @@ function focusField(type) {
 /* ---------- Imágenes ---------- */
 function imageState(img) {
   if (HOST.busy.has(img.id)) return ['hint', 'Publicando en ' + HOST.place() + '…'];
-  if (img.url && img.err) return ['err', 'No se pudo cargar la URL'];
+  if (img.url && img.err) return ['err', anonHost(img.url) ? 'No es pública: los destinatarios no la ven' : 'No se pudo cargar la URL'];
+  if (isHttps(img.url) && img.local) return ['hint', 'Comprobando la dirección pública…'];
   if (isHttps(img.url)) return ['ok', 'URL pública'];
   if (img.url.trim()) return ['err', 'La URL debe empezar con https://'];
   if (img.local) return ['warn', 'Archivo local: no se exporta'];
@@ -1824,7 +1828,7 @@ function probeImage(img) {
     const url = img.url;
     if (isHttps(url)) {
       try {
-        const el = await loadImg(url); if (img.url !== url) return;
+        const el = await loadPublic(url); if (img.url !== url) return;
         Object.assign(img, {w: el.naturalWidth, h: el.naturalHeight, local: '', bytes: 0, err: false});
         try { const r = await fetch(url, {mode: 'cors'}); if (r.ok) img.bytes = (await r.blob()).size; } catch (e) { /* sin CORS no se puede conocer el peso */ }
       } catch (e) { if (img.url !== url) return; img.err = true; }
@@ -2619,6 +2623,18 @@ function clipboardWrite(html, text) {
 async function copySignature() {
   const r = exportResult(), text = renderText(sig());
   if (!r.html) return UI.toast('La firma está vacía: no hay nada que copiar.', 'err');
+  // Una imagen sin publicar no viaja con la firma: antes de copiar se ofrece publicarla
+  const pend = pendingImages(sig()).filter(i => r.omitted.some(o => o.id === i.id)), rota = r.used.filter(u => u.im.err && isHttps(u.im.url)).length;
+  if (pend.length && !App.state.ui.embed) {
+    if (await UI.confirm(pend.length === 1 ? 'Hay una imagen sin publicar' : `Hay ${pend.length} imágenes sin publicar`,
+      'Así la firma se copia sin ' + (pend.length === 1 ? 'esa imagen' : 'esas imágenes') + ': quien reciba el correo solo vería el texto. ¿Las publicamos en ' + HOST.place() + ' ahora?', 'Publicar')) {
+      if (!HOST.ready() && !HOST.hub() && !HOST.nube()) await HOST.connect();
+      if (!HOST.ready()) return void openHosting('cfg');
+      await publishAll();
+      return UI.toast(pendingImages(sig()).length ? 'No se pudieron publicar todas las imágenes. Revisá la pestaña Imágenes.' : 'Imágenes publicadas. Tocá «Copiar firma» otra vez.', pendingImages(sig()).length ? 'err' : 'ok', 6000);
+    }
+  }
+  if (rota) UI.toast(rota === 1 ? 'Ojo: una imagen de la firma no es pública y no se va a ver en el correo. Revisá la pestaña Imágenes.' : `Ojo: ${rota} imágenes de la firma no son públicas y no se van a ver en el correo. Revisá la pestaña Imágenes.`, 'err', 9000);
   let ok = clipboardWrite(r.html, text);
   if (!ok && navigator.clipboard && window.ClipboardItem) {
     try { await navigator.clipboard.write([new ClipboardItem({'text/html': new Blob([r.html], {type: 'text/html'}), 'text/plain': new Blob([text], {type: 'text/plain'})})]); ok = true; } catch (e) { ok = false; }
@@ -3240,7 +3256,7 @@ async function settleHosted(id, url) {
   const hub = HOST.hub(), tries = hub && GH.cfg.base === 'pages' ? 16 : 6;
   for (let i = 0; i < tries; i++) {
     let ok = true;
-    try { await loadImg(url + (i ? '?v=' + i : '')); } catch (e) { ok = false; }
+    try { await loadPublic(url + (i ? '?v=' + i : '')); } catch (e) { ok = false; }
     const hit = findImageAny(id);
     if (!hit || hit.img.url !== url) return;
     if (ok) {
@@ -3250,6 +3266,7 @@ async function settleHosted(id, url) {
     }
     await sleep(i < 2 ? 2000 : 8000);
   }
+  const bad = findImageAny(id); if (bad && bad.img.url === url) { bad.img.err = true; save(); refreshImageTag(bad.img); queueValidate(); }
   UI.toast(hub ? 'La imagen se subió a GitHub, pero su dirección todavía no responde. Si el repositorio es privado, las imágenes no son públicas; con GitHub Pages puede tardar uno o dos minutos.' : 'La imagen se subió a tu Drive, pero su dirección pública todavía no responde. Probá de nuevo en un minuto; si sigue igual, revisá en Drive que el archivo esté compartido con «cualquiera que tenga el enlace».', 'warn', 10000);
 }
 async function publishAll() {
