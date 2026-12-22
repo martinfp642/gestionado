@@ -6,4 +6,9 @@ window.GESTIONADO = {
   // Pegá acá el «ID de cliente» (termina en .apps.googleusercontent.com):
   GOOGLE_CLIENT_ID: '18740301115-uk8ads2rrp5r5vqmijbk03ijjng5mk5b.apps.googleusercontent.com',
   ROOT_FOLDER: 'Gestionado Archivos',
+  // Alojamiento de imágenes para «Firmas de correo» (Cloudinary, plan gratuito, «unsigned upload»).
+  // Los dos valores son PÚBLICOS por diseño. NUNCA pongas acá el «API secret» de Cloudinary.
+  // Vacíos: las firmas ofrecen Google Drive o GitHub.
+  IMG_CLOUD: '',   // «Cloud name»
+  IMG_PRESET: '',  // nombre del «upload preset» sin firma
 };

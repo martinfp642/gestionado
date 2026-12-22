@@ -3151,20 +3151,43 @@ const GH = {
 };
 function encPathless(v) { return S_(v, 120).split('/').map(x => x.trim().replace(/[^\w.-]/g, '-')).filter(x => x && !/^\.+$/.test(x)).join('/'); }
 
+/* Alojamiento de Gestionado: un servicio de imágenes (Cloudinary) con «subida sin firma». El nombre de la nube y el del
+   preajuste son públicos por diseño (no hay clave); quien edita no tiene que conectar ni configurar nada. */
+const NUBE_KEY = 'gst-firmas.nube';
+const NUBE = {
+  cfg() { const c = (window.G && window.G.cfg) || {}; return {cloud: String(c.IMG_CLOUD || '').trim(), preset: String(c.IMG_PRESET || '').trim()}; },
+  on() { const c = this.cfg(); return /^[\w-]{2,60}$/.test(c.cloud) && /^[\w-]{2,80}$/.test(c.preset); },
+  mine() { try { const l = JSON.parse(localStorage.getItem(NUBE_KEY) || '[]'); return Array.isArray(l) ? l.filter(x => x && isHttps(x.url)) : []; } catch (e) { return []; } },
+  keep(list) { try { localStorage.setItem(NUBE_KEY, JSON.stringify(list.slice(0, 200))); } catch (e) { /* sin almacenamiento */ } },
+  async upload(data, name) {
+    if (!/^data:image\/(png|jpeg|gif|webp);base64,[A-Za-z0-9+/=]+$/.test(data)) throw new Error('Formato de imagen no admitido. Usá PNG, JPG, GIF o WebP.');
+    const c = this.cfg(), id = slug(name).slice(0, 40) + '-' + hashStr(data), had = this.mine().find(x => x.id === id);
+    if (had) return {url: had.url, name: had.name, existed: true};
+    const body = new FormData(); body.append('file', data); body.append('upload_preset', c.preset);
+    let r, j = {};
+    try { r = await fetch(`https://api.cloudinary.com/v1_1/${c.cloud}/image/upload`, {method: 'POST', body}); j = await r.json(); } catch (e) { throw new TypeError('red'); }
+    if (!r.ok || !isHttps(j.secure_url)) throw new Error('El servicio de imágenes no aceptó el archivo' + (j.error && j.error.message ? ' (' + j.error.message + ')' : '') + '.');
+    const item = {id, name: id + '.' + (j.format || 'png'), url: j.secure_url, size: j.bytes || 0};
+    this.keep([item, ...this.mine()]);
+    return {url: item.url, name: item.name, existed: false};
+  },
+};
 const GST = window.G;            // sesión de Google y Drive compartidos con el resto de Gestionado
 const HOST = {
   cfg: {auto: true, via: 'drive'}, busy: new Set(),
   hub() { return this.cfg.via === 'github'; },
-  place() { return this.hub() ? 'GitHub' : 'tu Drive'; },
+  nube() { return this.cfg.via === 'nube' && NUBE.on(); },
+  place() { return this.nube() ? 'Gestionado' : this.hub() ? 'GitHub' : 'tu Drive'; },
   load() {
-    try { const c = JSON.parse(localStorage.getItem(HOST_KEY) || 'null'); this.cfg = {auto: !c || c.auto !== false, via: c && c.via === 'github' ? 'github' : 'drive'}; } catch (e) { this.cfg = {auto: true, via: 'drive'}; }
+    try { const c = JSON.parse(localStorage.getItem(HOST_KEY) || 'null'); this.cfg = {auto: !c || c.auto !== false, via: c && ['github', 'drive', 'nube'].includes(c.via) ? c.via : ''}; } catch (e) { this.cfg = {auto: true, via: ''}; }
+    if (!this.cfg.via || (this.cfg.via === 'nube' && !NUBE.on())) this.cfg.via = NUBE.on() ? 'nube' : 'drive';   // si Gestionado tiene alojamiento propio, es lo que se usa sin configurar nada
     GH.load(); GH.cfg.auto = this.cfg.auto;
     // Si ya había entrado antes, se retoma la sesión sin abrir ninguna ventana
-    if (!this.hub() && this.available() && GST.auth.remembered()) GST.auth.connect(false).then(ok => { if (ok) refreshImagesTab(); }, () => {});
+    if (this.cfg.via === 'drive' && this.available() && GST.auth.remembered()) GST.auth.connect(false).then(ok => { if (ok) refreshImagesTab(); }, () => {});
   },
   store() { try { localStorage.setItem(HOST_KEY, JSON.stringify(this.cfg)); } catch (e) { /* sin almacenamiento */ } },
   available() { return !!(GST && GST.auth && GST.drive && GST.auth.configured()); },
-  ready() { return this.hub() ? GH.ready() : this.available() && GST.auth.connected(); },
+  ready() { return this.nube() ? true : this.hub() ? GH.ready() : this.available() && GST.auth.connected(); },
   who() { const u = GST.auth.user; return (u && (u.emailAddress || u.displayName)) || 'tu cuenta de Google'; },
   async connect() { const ok = this.available() && await GST.auth.connect(true); refreshImagesTab(); return !!ok; },
   disconnect() { GST.auth.signOut(); refreshImagesTab(); },
@@ -3176,13 +3199,14 @@ const HOST = {
     return (e && e.message) || 'Error inesperado al hablar con Google Drive.';
   },
   upload(data, name) {
+    if (this.nube()) return NUBE.upload(data, name);
     if (this.hub()) return GH.upload(data, name);
     const m = /^data:image\/(png|jpeg|gif|webp);base64,([A-Za-z0-9+/=]+)$/.exec(data);
     if (!m) return Promise.reject(new Error('Formato de imagen no admitido. Usá PNG, JPG, GIF o WebP.'));
     return GST.drive.uploadImage(data, `${slug(name).slice(0, 40)}-${hashStr(m[2])}.${m[1] === 'jpeg' ? 'jpg' : m[1]}`);
   },
-  list() { return this.hub() ? GH.list() : GST.drive.listImages(); },
-  remove(item) { return this.hub() ? GH.remove(item) : GST.drive.trash(item.id); },
+  list() { return this.nube() ? Promise.resolve(NUBE.mine()) : this.hub() ? GH.list() : GST.drive.listImages(); },
+  remove(item) { return this.nube() ? Promise.resolve(NUBE.keep(NUBE.mine().filter(x => x.url !== item.url))) : this.hub() ? GH.remove(item) : GST.drive.trash(item.id); },
 };
 
 function findImageAny(id) {
@@ -3262,7 +3286,7 @@ function hostingStrip() {
     h('div', {class: 'ght'}, h('b', null, HOST.hub() ? 'Alojá tus imágenes en GitHub' : 'Alojá tus imágenes en tu Google Drive'), h('small', null, 'Conectá una vez: cada imagen que cargues se publica sola y queda con su URL HTTPS.')),
     h('div', {class: 'gha'}, HOST.hub() ? UI.btn('Conectar GitHub', () => openHosting('cfg'), {cls: 'sm pri'}) : UI.btn('Conectar con Google', async () => { if (!await HOST.connect()) openHosting('cfg'); }, {cls: 'sm pri'})));
   return h('div', {class: 'ghbar'}, h('span', {class: 'ghi on', html: UI.icon('cloud')}),
-    h('div', {class: 'ght'}, HOST.hub() ? h('b', {title: GH.cfg.owner + '/' + GH.cfg.repo}, 'GitHub: ' + GH.cfg.owner + '/' + GH.cfg.repo) : h('b', {title: HOST.who()}, 'Google Drive conectado'), h('small', null, n ? (n === 1 ? 'Una imagen sin publicar.' : n + ' imágenes sin publicar.') : c.auto ? 'Las imágenes se publican al cargarlas.' : 'Publicación manual, imagen por imagen.')),
+    h('div', {class: 'ght'}, HOST.nube() ? h('b', null, 'Alojamiento de Gestionado') : HOST.hub() ? h('b', {title: GH.cfg.owner + '/' + GH.cfg.repo}, 'GitHub: ' + GH.cfg.owner + '/' + GH.cfg.repo) : h('b', {title: HOST.who()}, 'Google Drive conectado'), h('small', null, n ? (n === 1 ? 'Una imagen sin publicar.' : n + ' imágenes sin publicar.') : c.auto ? 'Las imágenes se publican al cargarlas.' : 'Publicación manual, imagen por imagen.')),
     h('div', {class: 'gha'}, n ? UI.btn(n === 1 ? 'Publicar' : 'Publicar ' + n, publishAll, {icon: 'cloud', cls: 'sm pri'}) : null,
       UI.btn('Biblioteca', () => openHosting('lib'), {icon: 'image', cls: 'sm'}), UI.ibtn('sliders', 'Configurar el alojamiento', () => openHosting('cfg'), 'sm')));
 }
@@ -3277,8 +3301,16 @@ function openHosting(start) {
     const status = h('p', {class: 'ghst', role: 'status'});
     const say = (kind, msg) => { status.className = 'ghst ' + kind; status.textContent = msg; };
     put(pane, h('p', {class: 'lead'}, 'Las imágenes de una firma tienen que estar publicadas en internet. El editor las sube por vos y pone su dirección pública en la firma.'),
-      UI.field('Dónde', UI.seg({label: 'Dónde alojar las imágenes', get: () => c.via, set: v => { c.via = v; HOST.store(); refreshImagesTab(); draw(); }, opts: [['drive', 'Google Drive'], ['github', 'GitHub']]}),
+      UI.field('Dónde', UI.seg({label: 'Dónde alojar las imágenes', get: () => c.via, set: v => { c.via = v; HOST.store(); refreshImagesTab(); draw(); }, opts: [...(NUBE.on() ? [['nube', 'Gestionado']] : []), ['drive', 'Google Drive'], ['github', 'GitHub']]}),
         'Gmail a veces no muestra las imágenes alojadas en Drive. Si te pasa, usá GitHub: sus direcciones cargan en cualquier correo.'));
+    if (HOST.nube()) return void put(pane,
+      h('p', {class: 'ghst ok'}, 'Listo: no hay nada que conectar. Cada imagen que cargues se publica sola y queda con una dirección que se ve en cualquier correo.'),
+      h('ol', {class: 'steps'},
+        h('li', null, 'Las imágenes quedan públicas para cualquiera que tenga su dirección: subí solo logos y fotos que vayan a ir en una firma.'),
+        h('li', null, 'Se guardan en el servicio de imágenes de Gestionado (Cloudinary), no en tu Drive.'),
+        h('li', null, 'La biblioteca muestra lo que subiste desde este navegador.')),
+      h('h3', {class: 'sub flat'}, 'Opciones'),
+      UI.field('Publicar sola', UI.tog({get: () => c.auto, set: upd(v => { c.auto = v; }), label: 'Subir cada imagen al cargarla o editarla'})));
     if (HOST.hub()) return void drawHub(status, say);
     if (!HOST.available()) return void put(pane, h('p', {class: 'ghst err'}, 'Esta copia de Gestionado no tiene configurado el acceso con Google. Mientras tanto podés pegar la URL HTTPS de cada imagen.'));
     if (HOST.ready()) {
@@ -3365,9 +3397,9 @@ function openHosting(start) {
           ...Object.keys(IMAGE_ROLES).map(k => ({label: 'Nueva: ' + IMAGE_ROLES[k].n, icon: 'plus', act: () => { let img; act('', x => { img = mkImage(k); x.images.push(img); Ops.ensureImage(x, k); }); useIn(item, img); }})),
         ].filter(Boolean), 'right'), 'sm'),
         UI.ibtn('copy', 'Copiar la URL pública', async () => { try { await navigator.clipboard.writeText(item.url); UI.toast('URL copiada'); } catch (e) { UI.prompt('URL pública', 'Copiá la dirección:', item.url); } }, 'sm'),
-        UI.ibtn('trash', HOST.hub() ? 'Eliminar de GitHub' : 'Enviar a la papelera de Drive', async () => {
-          if (!await UI.confirm('Eliminar imagen', `${item.name} ${HOST.hub() ? 'se borra del repositorio' : 'va a la papelera de tu Drive'}.${inUse.has(item.url) ? ' Una de tus firmas la está usando y dejará de mostrarla.' : ''} Las firmas ya instaladas que la usen quedarán sin esa imagen.`, 'Eliminar', true)) return;
-          try { await HOST.remove(item); UI.toast(HOST.hub() ? 'Imagen eliminada de GitHub' : 'Imagen enviada a la papelera de Drive'); } catch (e) { UI.toast(HOST.explain(e), 'err', 8000); }
+        UI.ibtn('trash', HOST.nube() ? 'Quitar de la biblioteca' : HOST.hub() ? 'Eliminar de GitHub' : 'Enviar a la papelera de Drive', async () => {
+          if (!await UI.confirm('Eliminar imagen', `${item.name} ${HOST.nube() ? 'se quita de tu biblioteca (la dirección pública sigue existiendo)' : HOST.hub() ? 'se borra del repositorio' : 'va a la papelera de tu Drive'}.${inUse.has(item.url) ? ' Una de tus firmas la está usando y dejará de mostrarla.' : ''} Las firmas ya instaladas que la usen quedarán sin esa imagen.`, 'Eliminar', true)) return;
+          try { await HOST.remove(item); UI.toast(HOST.nube() ? 'Imagen quitada de la biblioteca' : HOST.hub() ? 'Imagen eliminada de GitHub' : 'Imagen enviada a la papelera de Drive'); } catch (e) { UI.toast(HOST.explain(e), 'err', 8000); }
           if (alive && tab === 'lib') draw();
         }, 'sm')))));
   }
