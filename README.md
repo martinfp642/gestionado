@@ -78,7 +78,9 @@ varios APE no se le cruzan. Es JavaScript sin compilar y los datos quedan solo e
 
 **Secretaría → Firmas de correo.** Editor de firmas (`/secretaria/firmas/`): plantillas, bloques, código QR, diagnóstico de
 compatibilidad y vista como en Gmail, Outlook y Apple Mail. Todo queda en el navegador; las imágenes se pueden publicar en el
-Drive propio (carpeta «Imágenes de firmas», visibles para quien tenga el enlace) entrando con Google. Los logotipos de redes
+Drive propio (carpeta «Imágenes de firmas», visibles para quien tenga el enlace) entrando con Google. Como Gmail no siempre
+muestra las imágenes de Drive, también se pueden alojar en un repositorio público de GitHub con un token propio, que queda
+solo en el navegador. Los logotipos de redes
 salen del servicio público de Icons8.
 
 **IT (modo directo).** Una institución puede sumar a su ficha de `instituciones.json` un bloque `it` con la hoja de
