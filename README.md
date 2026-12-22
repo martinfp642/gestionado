@@ -81,7 +81,8 @@ compatibilidad y vista como en Gmail, Outlook y Apple Mail. Todo queda en el nav
 Drive propio (carpeta «Imágenes de firmas», visibles para quien tenga el enlace) entrando con Google. Como Gmail no siempre
 muestra las imágenes de Drive, también se pueden alojar en un repositorio público de GitHub con un token propio, que queda
 solo en el navegador. Los logotipos de redes
-salen del servicio público de Icons8.
+salen del servicio público de Icons8. Si en `assets/config.js` se completan `IMG_CLOUD` e `IMG_PRESET` (Cloudinary, subida sin
+firma; ambos valores son públicos), las imágenes se publican solas ahí y nadie tiene que conectar nada.
 
 **IT (modo directo).** Una institución puede sumar a su ficha de `instituciones.json` un bloque `it` con la hoja de
 cálculo que hace de base, la carpeta y las cuentas habilitadas (como huellas SHA-256). En `/<institución>/it` el equipo de IT
